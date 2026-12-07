@@ -10,6 +10,22 @@ The goal is to create a practical, customizable alternative to conventional moto
 
 > **Project status:** Active development — personal project.
 
+## Screenshots
+
+### Digital Dashboard (Demo Mode)
+
+![Dashboard](screenshots/demo2.png)
+
+### Trip Statistics
+
+![Statistics](screenshots/stats.png)
+
+### Service Menu
+
+<p align="center">
+  <img src="screenshots/maintenance1.png" width="49%">
+</p>
+
 ## Features
 
 ### 🏍️ Digital Dashboard
