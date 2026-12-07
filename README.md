@@ -122,9 +122,9 @@ The application was designed around this specific hardware combination. Compatib
 
 The project is primarily intended for personal and experimental use.
 
-Once a compatible APK is available:
+For the official build on a compatible configuration:
 
-1. Download the APK from the GitHub Releases section.
+1. Download the APK from [GitHub Releases](https://github.com/giudiceanto/KTM-Dash/releases).
 2. Install it on an Android device.
 3. Grant the required Android permissions.
 4. Pair a compatible Bluetooth OBD2 adapter.
@@ -147,6 +147,10 @@ The following features may require motorcycle-specific integration:
 - Manufacturer-specific ECU telemetry
 
 The dashboard should not be assumed to provide these values unless the corresponding data sources have been verified.
+
+## Build from source
+
+See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source is based on app version 0.4.28. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
 
 ## Project Scope
 
@@ -189,9 +193,7 @@ Android and other referenced product names are trademarks of their respective ow
 
 ## License
 
-License to be determined.
-
-Until a license is explicitly added, no open-source redistribution or modification rights are granted by default.
+The app source code is released under the [MIT License](LICENSE).
 
 ---
 

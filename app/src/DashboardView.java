@@ -1,0 +1,374 @@
+package it.antoniogiudice.ktm690dash;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
+import android.os.SystemClock;
+import android.widget.Button;
+import android.widget.FrameLayout;
+
+final class DashboardView extends FrameLayout {
+    private static final int BACKGROUND = 0xff13171b;
+    private static final int SURFACE = 0xff1b2025;
+    private static final int TRACK = 0xff343e47;
+    private static final int MUTED = 0xffaab8c4;
+    private static final int WHITE = 0xfff2f6f8;
+    private static final int AMBER = 0xffffb45f;
+    private static final int ORANGE = 0xffff6600;
+    private static final int GREEN = 0xffa4eb98;
+    private static final int RED = 0xffff685d;
+    private static final int BLUE = 0xff7cd9f1;
+    private static final int YELLOW = 0xffffd047;
+    private static final int OFF = 0xff69747e;
+    private static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
+    private static final Typeface NUMBER = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+    private static final int RPM_MAX = 9000;
+    private static final int RPM_ACCENT = 7500;
+
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Path path = new Path();
+    private final boolean landscape;
+    private final float width;
+    private final float height;
+    private final float dialY;
+    private final float tachometerPixels;
+    private final Button tripButton;
+    private final HoldEffect tripHold = new HoldEffect(this);
+    private final GearMotion gearMotion = new GearMotion();
+    private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon;
+    private Double rpm;
+    private final RpmBarMotion rpmBar = new RpmBarMotion();
+    private Double throttle;
+    private String speed = "—";
+    private String gear = "—";
+    private Double coolant;
+    private String voltage = "—";
+    private Double intake;
+    private Boolean mil, reserve;
+    private String trip = "0,0";
+    private int tripNumber = 1;
+    private String clock = "";
+    private boolean adapterVoltage;
+
+    DashboardView(Context context, boolean landscape, Runnable switchTrip, Runnable resetTrip) {
+        super(context);
+        this.landscape = landscape;
+        width = landscape ? 880 : 440;
+        height = landscape ? 360 : 485;
+        dialY = landscape ? 81 : 189;
+        tachometerPixels = 5 * getResources().getDisplayMetrics().ydpi / 25.4f;
+        coolantIcon = context.getDrawable(R.drawable.ic_dash_coolant).mutate();
+        batteryIcon = context.getDrawable(R.drawable.ic_dash_battery).mutate();
+        airIcon = context.getDrawable(R.drawable.ic_dash_air).mutate();
+        engineIcon = context.getDrawable(R.drawable.ic_dash_engine).mutate();
+        fuelIcon = context.getDrawable(R.drawable.ic_dash_fuel).mutate();
+        setWillNotDraw(false);
+        tripButton = new Button(context);
+        tripButton.setBackground(null);
+        tripButton.setPadding(0, 0, 0, 0);
+        tripButton.setOnClickListener(view -> switchTrip.run());
+        HoldAction.attach(tripButton, resetTrip, tripHold);
+        addView(tripButton, new LayoutParams(0, 0));
+        setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
+    }
+
+    void update(Double rpm, Double throttle, String speed, String gear, Double coolant,
+                String voltage, boolean adapterVoltage, Double intake,
+                Boolean mil, Boolean reserve, String trip, String clock,
+                int tripNumber) {
+        this.rpm = rpm;
+        rpmBar.update(rpm, SystemClock.uptimeMillis());
+        this.throttle = throttle;
+        this.speed = speed;
+        this.gear = gear;
+        gearMotion.update(gear, SystemClock.uptimeMillis());
+        this.coolant = coolant;
+        this.voltage = voltage;
+        this.adapterVoltage = adapterVoltage;
+        this.intake = intake;
+        this.mil = mil;
+        this.reserve = reserve;
+        this.trip = trip;
+        this.tripNumber = tripNumber;
+        this.clock = clock;
+        String description = "Velocità " + speed + " km/h. Marcia " + gear
+                + ". Giri motore " + rpmText() + ". Farfalla " + throttleText()
+                + ". Liquido " + degrees(coolant) + " °C. " + voltageLabel() + " " + voltage
+                + " volt. Aria aspirata " + degrees(intake) + " °C. "
+                + state("Spia motore", mil, "accesa", "spenta") + ". "
+                + state("Riserva benzina", reserve, "attiva", "inattiva") + ". Ore " + clock + ".";
+        if (!description.equals(getContentDescription())) setContentDescription(description);
+        String tripDescription = "Trip " + tripNumber + ", " + trip + " km";
+        if (!tripDescription.contentEquals(tripButton.getContentDescription() == null
+                ? "" : tripButton.getContentDescription())) {
+            tripButton.setContentDescription(tripDescription);
+        }
+        invalidate();
+    }
+
+    private float tripLeft() { return landscape ? 709 : 276; }
+    private float tripTop() { return landscape ? 13 : 128; }
+    private float tripRight() { return width - 22; }
+
+    @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+        super.onLayout(changed, left, top, right, bottom);
+        float sx = getWidth() / width;
+        float sy = getHeight() / height;
+        if (!landscape) sx = sy = Math.min(sx, sy);
+        float x = (getWidth() - width * sx) / 2;
+        float y = (getHeight() - height * sy) / 2;
+        int l = Math.round(x + tripLeft() * sx);
+        int t = Math.round(y + tripTop() * sy);
+        int r = Math.round(x + tripRight() * sx);
+        int b = Math.round(y + (tripTop() + 57) * sy);
+        tripButton.measure(MeasureSpec.makeMeasureSpec(r - l, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(b - t, MeasureSpec.EXACTLY));
+        tripButton.layout(l, t, r, b);
+    }
+
+    @Override protected void onDraw(Canvas canvas) {
+        float scaleX = getWidth() / width;
+        float scaleY = getHeight() / height;
+        if (scaleX <= 0 || scaleY <= 0) return;
+        if (!landscape) scaleX = scaleY = Math.min(scaleX, scaleY);
+        canvas.save();
+        canvas.translate((getWidth() - width * scaleX) / 2, (getHeight() - height * scaleY) / 2);
+        canvas.scale(scaleX, scaleY);
+        box(canvas, 0, 0, width, height, 20, BACKGROUND);
+        header(canvas);
+        dial(canvas, scaleY);
+        canvas.restore();
+    }
+
+    private void header(Canvas canvas) {
+        float throttleRight = landscape ? 192 : width - 14;
+        box(canvas, 14, 13, throttleRight, 70, 10, SURFACE);
+        text(canvas, "FARFALLA", 22, 33, 13, MUTED, NUMBER, Paint.Align.LEFT);
+        text(canvas, throttleText(), throttleRight - 10, 34, 18, AMBER, NUMBER, Paint.Align.RIGHT);
+        bar(canvas, 22, 44, throttleRight - 34, 13, 14, throttle == null ? 0 : throttle / 100, false);
+
+        float first = landscape ? 215 : 22;
+        float step = landscape ? 148 : 137;
+        float readoutY = landscape ? 20 : 80;
+        readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "°C", first, readoutY);
+        float voltageX = first + step;
+        readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("—") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
+        if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, NUMBER, Paint.Align.LEFT);
+        readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "°C",
+                first + 2 * step, readoutY);
+
+        float top = tripTop();
+        if (!landscape) line(canvas, 20, 124, width - 20, TRACK);
+        box(canvas, tripLeft(), top, tripRight(), top + 57, 10,
+                tripButton.isPressed() || tripButton.isFocused() ? TRACK : SURFACE);
+        tripHold.draw(canvas, tripLeft(), top, tripRight(), top + 57, 10, 0xfff66b17);
+        float tripEdge = tripRight() - 10;
+        text(canvas, "TRIP " + tripNumber, tripEdge, top + 18, 13, WHITE, NUMBER, Paint.Align.RIGHT);
+        float unitWidth = text(canvas, "km", tripEdge, top + 45, 14, WHITE, REGULAR, Paint.Align.RIGHT);
+        text(canvas, trip, tripEdge - unitWidth - 5, top + 45, 25, WHITE, NUMBER, Paint.Align.RIGHT);
+        paint.setTypeface(NUMBER);
+        float clockBase = landscape ? 23 : 21;
+        paint.setTextSize(clockBase);
+        float clockLimit = landscape ? 76 : 90;
+        float clockSize = clockBase * Math.min(1f, clockLimit / Math.max(1f, paint.measureText(clock)));
+        float clockBaseline = landscape ? readoutY + 25 : top + 35;
+        text(canvas, clock, tripLeft() - 13, clockBaseline, clockSize, WHITE, NUMBER, Paint.Align.RIGHT);
+        line(canvas, 20, dialY - 5, width - 20, TRACK);
+    }
+
+    private void tile(Canvas canvas, String label, String value, String unit, float x, float y) {
+        text(canvas, label, x, y, 13, MUTED, NUMBER, Paint.Align.LEFT);
+        float valueWidth = text(canvas, value, x, y + 27, 25, WHITE, NUMBER, Paint.Align.LEFT);
+        text(canvas, unit, x + valueWidth + 5, y + 27, 14, MUTED, REGULAR, Paint.Align.LEFT);
+    }
+
+    private void dial(Canvas canvas, float scaleY) {
+        float left = 25;
+        float length = width - 50;
+        float barY = dialY + 23;
+        long frameTime = SystemClock.uptimeMillis();
+        bar(canvas, left, barY, length, Math.min(tachometerPixels / scaleY, 34), 36,
+                rpmBar.valueAt(frameTime) / RPM_MAX, true);
+        if (rpmBar.moving(frameTime)) postInvalidateOnAnimation();
+        int tickStep = landscape ? 1 : 3;
+        for (int tick = 0; tick <= 9; tick += tickStep) {
+            float x = left + tick * (length - 6) / 9 + 2;
+            text(canvas, Integer.toString(tick), x, barY - 6, 14,
+                    tick >= 8 ? RED : MUTED, NUMBER, Paint.Align.CENTER);
+        }
+
+        float lampsX = landscape ? 674 : 258;
+        float gearX = landscape ? 732 : 310;
+        float gearRight = landscape ? 862 : 423;
+        float gearTop = dialY + (landscape ? 66 : 72);
+        float bottom = landscape ? 341 : 451;
+        float speedLeft = landscape ? 178 : 16;
+        float speedRight = lampsX - (landscape ? 14 : 9);
+        float baseline = landscape ? 301 : 391;
+        if (landscape) {
+            text(canvas, rpmText(), 26, 239, 37, WHITE, NUMBER, Paint.Align.LEFT);
+            text(canvas, "giri/min", 27, 264, 16, MUTED, REGULAR, Paint.Align.LEFT);
+        } else {
+            text(canvas, rpmText() + " giri/min", 24, 476, 18, MUTED, NUMBER, Paint.Align.LEFT);
+        }
+
+        box(canvas, speedLeft, gearTop, speedRight, bottom, 12, SURFACE);
+        drawSpeed(canvas, (speedLeft + speedRight) / 2, baseline, speedRight - speedLeft);
+        box(canvas, gearX, gearTop, gearRight, bottom, 12, SURFACE);
+        float gearCentre = (gearX + gearRight) / 2;
+        text(canvas, "MARCIA", gearCentre, gearTop + 29, 15, MUTED, NUMBER, Paint.Align.CENTER);
+        drawGear(canvas, gearX, gearTop, gearRight, bottom, gearCentre,
+                baseline + (landscape ? 0 : -14), landscape ? 108 : 88, frameTime);
+        float lampTop = (gearTop + bottom - 85) / 2;
+        lamp(canvas, fuelIcon, reserve, lampsX, lampTop);
+        lamp(canvas, engineIcon, mil, lampsX, lampTop + 48);
+    }
+
+    private void drawSpeed(Canvas canvas, float centre, float baseline, float cardWidth) {
+        float numberSize = landscape ? 160 : 131;
+        float unitSize = landscape ? 23 : 18;
+        final float gap = 9;
+        paint.setTypeface(REGULAR);
+        paint.setTextSize(unitSize);
+        float unitWidth = paint.measureText("km/h");
+        paint.setTypeface(NUMBER);
+        paint.setTextSize(numberSize);
+        float numberWidth = paint.measureText(speed);
+        float available = cardWidth - 26 - gap - unitWidth;
+        if (numberWidth > available && available > 0) {
+            numberSize *= available / numberWidth;
+            paint.setTextSize(numberSize);
+            numberWidth = paint.measureText(speed);
+        }
+        float left = centre - (numberWidth + gap + unitWidth) / 2;
+        text(canvas, speed, left, baseline, numberSize, WHITE, NUMBER, Paint.Align.LEFT);
+        text(canvas, "km/h", left + numberWidth + gap, baseline, unitSize, ORANGE, REGULAR, Paint.Align.LEFT);
+    }
+
+    private void readout(Canvas canvas, Drawable icon, int colour, String value, String unit, float x, float y) {
+        int iconSize = landscape ? 32 : 27;
+        drawIcon(canvas, icon, colour, x, y + (32 - iconSize) / 2f, iconSize, iconSize);
+        float start = x + iconSize + (landscape ? 8 : 5);
+        float valueWidth = text(canvas, value, start, y + 25, landscape ? 25 : 21,
+                WHITE, NUMBER, Paint.Align.LEFT);
+        text(canvas, unit, start + valueWidth + 4, y + 25, 14, MUTED, REGULAR, Paint.Align.LEFT);
+    }
+
+    private void lamp(Canvas canvas, Drawable icon, Boolean state, float x, float y) {
+        float size = landscape ? 48 : 43;
+        int colour = Boolean.TRUE.equals(state) ? YELLOW : OFF;
+        box(canvas, x, y, x + size, y + 37, 7, SURFACE);
+        drawIcon(canvas, icon, colour, x + (size - 33) / 2, y + 4, 33, 27);
+        if (state == null) text(canvas, "–", x + size - 4, y + 33, 10, MUTED, NUMBER, Paint.Align.RIGHT);
+    }
+
+    private void drawIcon(Canvas canvas, Drawable icon, int colour, float x, float y, int width, int height) {
+        canvas.save();
+        canvas.translate(x, y);
+        icon.setBounds(0, 0, width, height);
+        icon.setTint(colour);
+        icon.draw(canvas);
+        canvas.restore();
+    }
+
+    static int temperatureColour(Double temperature, boolean air) {
+        if (temperature == null) return OFF;
+        if (!air) return temperature <= 70 ? BLUE : temperature <= 98 ? GREEN : RED;
+        if (temperature <= 15) return BLUE;
+        if (temperature <= 23) return YELLOW;
+        return temperature <= 27 ? ORANGE : RED;
+    }
+
+    private static String degrees(Double temperature) {
+        return temperature == null ? "—" : Long.toString(Math.round(temperature));
+    }
+
+    private static String state(String label, Boolean value, String on, String off) {
+        return label + " " + (value == null ? "non disponibile" : value ? on : off);
+    }
+
+    private void bar(Canvas canvas, float x, float y, float length, float height,
+                     int count, double amount, boolean tachometer) {
+        float step = length / count;
+        float slant = tachometer ? 4 : 3;
+        float gap = tachometer ? 3 : 4;
+        for (int index = 0; index < count; index++) {
+            boolean red = tachometer && index * RPM_MAX >= RPM_ACCENT * count;
+            float start = x + index * step;
+            path.reset();
+            path.moveTo(start + slant, y);
+            path.lineTo(start + step - gap + slant, y);
+            path.lineTo(start + step - gap, y + height);
+            path.lineTo(start, y + height);
+            path.close();
+            paint.setColor(red ? 0xff523032 : TRACK);
+            canvas.drawPath(path, paint);
+            float fill = (float) Math.max(0, Math.min(1, amount * count - index));
+            if (fill <= 0) continue;
+            canvas.save();
+            canvas.clipRect(start, y, start + (step - gap + slant) * fill, y + height);
+            paint.setColor(red ? RED : tachometer ? ORANGE : AMBER);
+            canvas.drawPath(path, paint);
+            canvas.restore();
+        }
+    }
+
+    private void drawGear(Canvas canvas, float left, float top, float right, float bottom,
+                          float centre, float baseline, float size, long now) {
+        if (!gearMotion.moving(now)) {
+            drawGearText(canvas, gear, centre, baseline, size);
+            return;
+        }
+        float clipTop = top + 34, clipBottom = bottom - 4;
+        float offset = gearMotion.direction() * (clipBottom - clipTop);
+        float progress = gearMotion.amount(now);
+        canvas.save();
+        canvas.clipRect(left, clipTop, right, clipBottom);
+        drawGearText(canvas, gearMotion.previous(), centre, baseline - offset * progress, size);
+        drawGearText(canvas, gear, centre, baseline + offset * (1f - progress), size);
+        canvas.restore();
+        postInvalidateOnAnimation();
+    }
+
+    private void drawGearText(Canvas canvas, String label, float centre, float baseline, float size) {
+        text(canvas, label, centre, baseline, size,
+                "N".equals(label) ? GREEN : ("-".equals(label) || "—".equals(label)) ? MUTED : AMBER,
+                NUMBER, Paint.Align.CENTER);
+    }
+
+    private void box(Canvas canvas, float left, float top, float right, float bottom, float radius, int color) {
+        paint.setColor(color);
+        canvas.drawRoundRect(left, top, right, bottom, radius, radius, paint);
+    }
+
+    private void line(Canvas canvas, float start, float y, float end, int color) {
+        paint.setColor(color);
+        paint.setStrokeWidth(1);
+        canvas.drawLine(start, y, end, y, paint);
+    }
+
+    private float text(Canvas canvas, String value, float x, float y, float size,
+                       int color, Typeface face, Paint.Align alignment) {
+        paint.setTypeface(face);
+        paint.setTextSize(size);
+        paint.setTextAlign(alignment);
+        paint.setColor(color);
+        canvas.drawText(value, x, y, paint);
+        return paint.measureText(value);
+    }
+
+    private String throttleText() {
+        return throttle == null ? "—" : Math.round(throttle) + "%";
+    }
+
+    private String rpmText() {
+        return rpm == null ? "—" : Long.toString(Math.round(rpm));
+    }
+
+    private String voltageLabel() {
+        return adapterVoltage ? "TENS. ADATTATORE" : "BATTERIA";
+    }
+}

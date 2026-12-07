@@ -1,0 +1,129 @@
+#!/usr/bin/env python3
+"""Build a self-contained development APK using the public Android SDK."""
+
+import argparse
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import xml.etree.ElementTree as ET
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "app"
+ORIGINAL_ID = "it.antoniogiudice.ktm690dash"
+ANDROID_NS = "http://schemas.android.com/apk/res/android"
+A = "{" + ANDROID_NS + "}"
+
+
+def run(argv):
+    subprocess.run([str(x) for x in argv], check=True)
+
+
+def jdk(name):
+    exe = name + (".exe" if os.name == "nt" else "")
+    if os.environ.get("JAVA_HOME"):
+        return Path(os.environ["JAVA_HOME"]) / "bin" / exe
+    found = shutil.which(exe)
+    if not found:
+        raise SystemExit("Install a JDK and set JAVA_HOME or put its bin directory on PATH.")
+    return found
+
+
+def manifest(path, app_id):
+    ET.register_namespace("android", ANDROID_NS)
+    tree = ET.parse(APP / "AndroidManifest.xml")
+    root = tree.getroot()
+    root.set("package", app_id)
+    for entry in list(root):
+        if entry.tag == "uses-permission" and entry.get(A + "name") in {
+            "android.permission.INTERNET", "android.permission.REQUEST_INSTALL_PACKAGES",
+        }:
+            root.remove(entry)  # Only the official package uses the GitHub updater.
+    app = root.find("application")
+    app.attrib.pop(A + "usesNonSdkApi", None)
+    app.set(A + "label", "KTM DashOS Dev")
+    for item in app:
+        name = item.get(A + "name", "")
+        if name.startswith("."):
+            item.set(A + "name", ORIGINAL_ID + name)
+        if item.tag == "provider" and item.get(A + "authorities") == ORIGINAL_ID + ".update":
+            item.set(A + "authorities", app_id + ".update")
+    tree.write(path, encoding="utf-8", xml_declaration=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    default_sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
+    parser.add_argument("--sdk", type=Path, default=default_sdk)
+    parser.add_argument("--app-id", default=ORIGINAL_ID + ".dev")
+    parser.add_argument("--test-only", action="store_true", help="Run tests without signing or assembling an APK.")
+    args = parser.parse_args()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", args.app_id) or args.app_id == ORIGINAL_ID:
+        parser.error("--app-id needs a valid and different application ID; the release ID is reserved.")
+    if not args.sdk:
+        parser.error("Pass --sdk or set ANDROID_HOME to the Android SDK directory.")
+    sdk = args.sdk.expanduser().resolve()
+    tools = sdk / "build-tools" / "35.0.0"
+    android = sdk / "platforms" / "android-35" / "android.jar"
+    exe, script = (".exe", ".bat") if os.name == "nt" else ("", "")
+    aapt2, zipalign = tools / ("aapt2" + exe), tools / ("zipalign" + exe)
+    d8, apksigner = tools / ("d8" + script), tools / ("apksigner" + script)
+    for dependency in ([android, aapt2] if args.test_only else [android, aapt2, zipalign, d8, apksigner]):
+        if not dependency.is_file():
+            raise SystemExit(f"Missing SDK tool: {dependency}. See BUILDING.md.")
+
+    with tempfile.TemporaryDirectory(prefix="dashos-build-") as tmp:
+        work = Path(tmp)
+        classes, generated, test_classes, dex = (work / name for name in ("classes", "gen", "tests", "dex"))
+        for directory in (classes, generated, test_classes, dex):
+            directory.mkdir()
+        m, res, raw, aligned = (work / name for name in ("AndroidManifest.xml", "res.zip", "unsigned.apk", "aligned.apk"))
+        manifest(m, args.app_id)
+        run([aapt2, "compile", "--dir", APP / "res", "-o", res])
+        run([aapt2, "link", "-I", android, "--manifest", m, "--custom-package", ORIGINAL_ID,
+             "--java", generated, "-o", raw, res])
+        sources = sorted((APP / "src").rglob("*.java")) + sorted(generated.rglob("*.java"))
+        run([jdk("javac"), "--release", "8", "-encoding", "UTF-8", "-cp", android, "-d", classes, *sources])
+        tests = sorted((ROOT / "tests").glob("*Test.java"))
+        if not tests:
+            raise SystemExit("The checked-in test files are missing.")
+        classpath = os.pathsep.join(map(str, (classes, android)))
+        run([jdk("javac"), "--release", "8", "-encoding", "UTF-8", "-cp", classpath, "-d", test_classes, *tests])
+        test_classpath = os.pathsep.join(map(str, (classes, test_classes, android)))
+        for test in tests:
+            run([jdk("java"), "-cp", test_classpath, ORIGINAL_ID + "." + test.stem])
+        if args.test_only:
+            return
+
+        archive = work / "classes.jar"
+        with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as jar:
+            for file in sorted(classes.rglob("*.class")):
+                jar.write(file, file.relative_to(classes).as_posix())
+        run([d8, "--lib", android, "--min-api", "33", "--output", dex, archive])
+        with zipfile.ZipFile(raw, "a", zipfile.ZIP_DEFLATED) as apk:
+            for file in sorted(dex.glob("classes*.dex")):
+                apk.write(file, file.name)
+        run([zipalign, "-f", "-p", "4", raw, aligned])
+
+        out = ROOT / "build"
+        out.mkdir(exist_ok=True)
+        key = out / "dev-signing.p12"
+        # This is an ordinary local debug key, not the platform or release key.
+        if not key.exists():
+            run([jdk("keytool"), "-genkeypair", "-storetype", "PKCS12", "-keystore", key,
+                 "-storepass", "android", "-keypass", "android", "-alias", "dashos-dev",
+                 "-dname", "CN=DashOS Local Debug", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000"])
+        signed = work / "KTM-DashOS-dev.apk"
+        run([apksigner, "sign", "--ks", key, "--ks-key-alias", "dashos-dev",
+             "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", signed, aligned])
+        run([apksigner, "verify", "--verbose", signed])
+        final = out / signed.name
+        shutil.copyfile(signed, final)
+        print(f"Development APK: {final}")
+
+
+if __name__ == "__main__":
+    main()
