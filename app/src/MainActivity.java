@@ -422,7 +422,7 @@ public final class MainActivity extends Activity {
         if (!hasWindowFocus() || maintenanceMenu != null) return;
         String[] labels = {"KTM Deep Standby", "Impostazioni Android", "Bluetooth", "Wi-Fi", "Mostra barre Android",
                 "Apri launcher originale", "Ripristina dashboard",
-                "Registrazione OBD", "Calibrazione spie", "Backup statistiche", demo ? "Esci dalla demo" : "Modalità demo", "Cerca aggiornamenti", "Info"};
+                "Backup statistiche", demo ? "Esci dalla demo" : "Modalità demo", "Cerca aggiornamenti", "Info"};
         Runnable[] actions = {
                 this::showStandbySettings,
                 () -> startActivity(new Intent(Settings.ACTION_SETTINGS)),
@@ -431,8 +431,6 @@ public final class MainActivity extends Activity {
                 () -> { maintenance = true; applyImmersiveMode(); },
                 this::openOriginalHome,
                 this::restoreImmersive,
-                this::showObdTrace,
-                this::showLampCalibration,
                 this::showStatsBackup,
                 this::toggleDemo,
                 () -> { if (dashUpdates == null) dashUpdates = new DashUpdates(this); dashUpdates.check(); },
@@ -1205,15 +1203,16 @@ public final class MainActivity extends Activity {
         }
         long now = SystemClock.elapsedRealtime();
         Double voltage = freshValue(Metric.VOLTAGE, now);
+        Double rpm = freshValue(Metric.RPM, now);
         Double mil = freshValue(Metric.MIL, now);
         boolean adapterVoltage = voltage != null && !"V".equals(readings.get(Metric.VOLTAGE).source);
         int demoPhase = demo ? (int) (((now - demoStart) / 8000) % 4) : 0;
         String time = android.text.format.DateFormat.getTimeFormat(this)
                 .format(new java.util.Date());
-        dashboard.update(freshValue(Metric.RPM, now), freshValue(Metric.THROTTLE, now),
+        dashboard.update(rpm, freshValue(Metric.THROTTLE, now),
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
-                demo ? Boolean.valueOf(demoPhase == 3) : mil == null ? null : Boolean.valueOf(mil != 0),
+                demo ? Boolean.valueOf(demoPhase == 3) : Telemetry.engineLamp(obdConnected, rpm, mil),
                 demo ? demoPhase == 3 : null,
                 decimal((demo ? demoTrips : rideTrips)[selectedTrip].kilometres()),
                 time, selectedTrip + 1);

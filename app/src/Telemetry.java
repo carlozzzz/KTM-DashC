@@ -67,6 +67,14 @@ final class Telemetry {
         return null;
     }
 
+    static Boolean engineLamp(boolean connected, Double rpm, Double mil) {
+        if (!connected) return null;
+        if (mil != null && mil == 1.0) return true;
+        if (rpm == null) return null;
+        if (rpm == 0.0) return true;
+        return mil == null ? null : Boolean.FALSE;
+    }
+
     static boolean gearFresh(boolean connected, long ageMs) {
         return connected && ageMs >= 0 && ageMs <= 3000;
     }

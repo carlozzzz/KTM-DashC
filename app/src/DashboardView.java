@@ -23,8 +23,9 @@ final class DashboardView extends FrameLayout {
     private static final int BLUE = 0xff7cd9f1;
     private static final int YELLOW = 0xffffd047;
     private static final int OFF = 0xff69747e;
-    private static final Typeface REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
-    private static final Typeface NUMBER = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+    private final Typeface unitFont;
+    private final Typeface numberFont;
+    private final Typeface labelFont;
     private static final int RPM_MAX = 9000;
     private static final int RPM_ACCENT = 7500;
 
@@ -56,6 +57,9 @@ final class DashboardView extends FrameLayout {
     DashboardView(Context context, boolean landscape, Runnable switchTrip, Runnable resetTrip) {
         super(context);
         this.landscape = landscape;
+        numberFont = getResources().getFont(R.font.oxanium_extrabold);
+        labelFont = getResources().getFont(R.font.chakra_petch_semibold);
+        unitFont = getResources().getFont(R.font.chakra_petch_medium);
         width = landscape ? 880 : 440;
         height = landscape ? 360 : 485;
         dialY = landscape ? 81 : 189;
@@ -146,8 +150,8 @@ final class DashboardView extends FrameLayout {
     private void header(Canvas canvas) {
         float throttleRight = landscape ? 192 : width - 14;
         box(canvas, 14, 13, throttleRight, 70, 10, SURFACE);
-        text(canvas, "FARFALLA", 22, 33, 13, MUTED, NUMBER, Paint.Align.LEFT);
-        text(canvas, throttleText(), throttleRight - 10, 34, 18, AMBER, NUMBER, Paint.Align.RIGHT);
+        text(canvas, "FARFALLA", 22, 33, 13, MUTED, labelFont, Paint.Align.LEFT);
+        text(canvas, throttleText(), throttleRight - 10, 34, 18, AMBER, numberFont, Paint.Align.RIGHT);
         bar(canvas, 22, 44, throttleRight - 34, 13, 14, throttle == null ? 0 : throttle / 100, false);
 
         float first = landscape ? 215 : 22;
@@ -156,7 +160,7 @@ final class DashboardView extends FrameLayout {
         readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "°C", first, readoutY);
         float voltageX = first + step;
         readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("—") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
-        if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, NUMBER, Paint.Align.LEFT);
+        if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, labelFont, Paint.Align.LEFT);
         readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "°C",
                 first + 2 * step, readoutY);
 
@@ -166,23 +170,23 @@ final class DashboardView extends FrameLayout {
                 tripButton.isPressed() || tripButton.isFocused() ? TRACK : SURFACE);
         tripHold.draw(canvas, tripLeft(), top, tripRight(), top + 57, 10, 0xfff66b17);
         float tripEdge = tripRight() - 10;
-        text(canvas, "TRIP " + tripNumber, tripEdge, top + 18, 13, WHITE, NUMBER, Paint.Align.RIGHT);
-        float unitWidth = text(canvas, "km", tripEdge, top + 45, 14, WHITE, REGULAR, Paint.Align.RIGHT);
-        text(canvas, trip, tripEdge - unitWidth - 5, top + 45, 25, WHITE, NUMBER, Paint.Align.RIGHT);
-        paint.setTypeface(NUMBER);
+        text(canvas, "TRIP " + tripNumber, tripEdge, top + 18, 13, WHITE, labelFont, Paint.Align.RIGHT);
+        float unitWidth = text(canvas, "km", tripEdge, top + 45, 14, WHITE, unitFont, Paint.Align.RIGHT);
+        text(canvas, trip, tripEdge - unitWidth - 5, top + 45, 25, WHITE, numberFont, Paint.Align.RIGHT);
+        paint.setTypeface(numberFont);
         float clockBase = landscape ? 23 : 21;
         paint.setTextSize(clockBase);
         float clockLimit = landscape ? 76 : 90;
         float clockSize = clockBase * Math.min(1f, clockLimit / Math.max(1f, paint.measureText(clock)));
         float clockBaseline = landscape ? readoutY + 25 : top + 35;
-        text(canvas, clock, tripLeft() - 13, clockBaseline, clockSize, WHITE, NUMBER, Paint.Align.RIGHT);
+        text(canvas, clock, tripLeft() - 13, clockBaseline, clockSize, WHITE, numberFont, Paint.Align.RIGHT);
         line(canvas, 20, dialY - 5, width - 20, TRACK);
     }
 
     private void tile(Canvas canvas, String label, String value, String unit, float x, float y) {
-        text(canvas, label, x, y, 13, MUTED, NUMBER, Paint.Align.LEFT);
-        float valueWidth = text(canvas, value, x, y + 27, 25, WHITE, NUMBER, Paint.Align.LEFT);
-        text(canvas, unit, x + valueWidth + 5, y + 27, 14, MUTED, REGULAR, Paint.Align.LEFT);
+        text(canvas, label, x, y, 13, MUTED, labelFont, Paint.Align.LEFT);
+        float valueWidth = text(canvas, value, x, y + 27, 25, WHITE, numberFont, Paint.Align.LEFT);
+        text(canvas, unit, x + valueWidth + 5, y + 27, 14, MUTED, unitFont, Paint.Align.LEFT);
     }
 
     private void dial(Canvas canvas, float scaleY) {
@@ -197,7 +201,7 @@ final class DashboardView extends FrameLayout {
         for (int tick = 0; tick <= 9; tick += tickStep) {
             float x = left + tick * (length - 6) / 9 + 2;
             text(canvas, Integer.toString(tick), x, barY - 6, 14,
-                    tick >= 8 ? RED : MUTED, NUMBER, Paint.Align.CENTER);
+                    tick >= 8 ? RED : MUTED, numberFont, Paint.Align.CENTER);
         }
 
         float lampsX = landscape ? 674 : 258;
@@ -209,17 +213,18 @@ final class DashboardView extends FrameLayout {
         float speedRight = lampsX - (landscape ? 14 : 9);
         float baseline = landscape ? 301 : 391;
         if (landscape) {
-            text(canvas, rpmText(), 26, 239, 37, WHITE, NUMBER, Paint.Align.LEFT);
-            text(canvas, "giri/min", 27, 264, 16, MUTED, REGULAR, Paint.Align.LEFT);
+            text(canvas, rpmText(), 26, 239, 37, WHITE, numberFont, Paint.Align.LEFT);
+            text(canvas, "giri/min", 27, 264, 16, MUTED, unitFont, Paint.Align.LEFT);
         } else {
-            text(canvas, rpmText() + " giri/min", 24, 476, 18, MUTED, NUMBER, Paint.Align.LEFT);
+            float rpmWidth = text(canvas, rpmText(), 24, 476, 18, MUTED, numberFont, Paint.Align.LEFT);
+            text(canvas, "giri/min", 24 + rpmWidth + 4, 476, 18, MUTED, unitFont, Paint.Align.LEFT);
         }
 
         box(canvas, speedLeft, gearTop, speedRight, bottom, 12, SURFACE);
         drawSpeed(canvas, (speedLeft + speedRight) / 2, baseline, speedRight - speedLeft);
         box(canvas, gearX, gearTop, gearRight, bottom, 12, SURFACE);
         float gearCentre = (gearX + gearRight) / 2;
-        text(canvas, "MARCIA", gearCentre, gearTop + 29, 15, MUTED, NUMBER, Paint.Align.CENTER);
+        text(canvas, "MARCIA", gearCentre, gearTop + 29, 15, MUTED, labelFont, Paint.Align.CENTER);
         drawGear(canvas, gearX, gearTop, gearRight, bottom, gearCentre,
                 baseline + (landscape ? 0 : -14), landscape ? 108 : 88, frameTime);
         float lampTop = (gearTop + bottom - 85) / 2;
@@ -231,10 +236,10 @@ final class DashboardView extends FrameLayout {
         float numberSize = landscape ? 160 : 131;
         float unitSize = landscape ? 23 : 18;
         final float gap = 9;
-        paint.setTypeface(REGULAR);
+        paint.setTypeface(unitFont);
         paint.setTextSize(unitSize);
         float unitWidth = paint.measureText("km/h");
-        paint.setTypeface(NUMBER);
+        paint.setTypeface(numberFont);
         paint.setTextSize(numberSize);
         float numberWidth = paint.measureText(speed);
         float available = cardWidth - 26 - gap - unitWidth;
@@ -244,8 +249,8 @@ final class DashboardView extends FrameLayout {
             numberWidth = paint.measureText(speed);
         }
         float left = centre - (numberWidth + gap + unitWidth) / 2;
-        text(canvas, speed, left, baseline, numberSize, WHITE, NUMBER, Paint.Align.LEFT);
-        text(canvas, "km/h", left + numberWidth + gap, baseline, unitSize, ORANGE, REGULAR, Paint.Align.LEFT);
+        text(canvas, speed, left, baseline, numberSize, WHITE, numberFont, Paint.Align.LEFT);
+        text(canvas, "km/h", left + numberWidth + gap, baseline, unitSize, ORANGE, unitFont, Paint.Align.LEFT);
     }
 
     private void readout(Canvas canvas, Drawable icon, int colour, String value, String unit, float x, float y) {
@@ -253,8 +258,8 @@ final class DashboardView extends FrameLayout {
         drawIcon(canvas, icon, colour, x, y + (32 - iconSize) / 2f, iconSize, iconSize);
         float start = x + iconSize + (landscape ? 8 : 5);
         float valueWidth = text(canvas, value, start, y + 25, landscape ? 25 : 21,
-                WHITE, NUMBER, Paint.Align.LEFT);
-        text(canvas, unit, start + valueWidth + 4, y + 25, 14, MUTED, REGULAR, Paint.Align.LEFT);
+                WHITE, numberFont, Paint.Align.LEFT);
+        text(canvas, unit, start + valueWidth + 4, y + 25, 14, MUTED, unitFont, Paint.Align.LEFT);
     }
 
     private void lamp(Canvas canvas, Drawable icon, Boolean state, float x, float y) {
@@ -262,7 +267,7 @@ final class DashboardView extends FrameLayout {
         int colour = Boolean.TRUE.equals(state) ? YELLOW : OFF;
         box(canvas, x, y, x + size, y + 37, 7, SURFACE);
         drawIcon(canvas, icon, colour, x + (size - 33) / 2, y + 4, 33, 27);
-        if (state == null) text(canvas, "–", x + size - 4, y + 33, 10, MUTED, NUMBER, Paint.Align.RIGHT);
+        if (state == null) text(canvas, "–", x + size - 4, y + 33, 10, MUTED, numberFont, Paint.Align.RIGHT);
     }
 
     private void drawIcon(Canvas canvas, Drawable icon, int colour, float x, float y, int width, int height) {
@@ -336,7 +341,7 @@ final class DashboardView extends FrameLayout {
     private void drawGearText(Canvas canvas, String label, float centre, float baseline, float size) {
         text(canvas, label, centre, baseline, size,
                 "N".equals(label) ? GREEN : ("-".equals(label) || "—".equals(label)) ? MUTED : AMBER,
-                NUMBER, Paint.Align.CENTER);
+                numberFont, Paint.Align.CENTER);
     }
 
     private void box(Canvas canvas, float left, float top, float right, float bottom, float radius, int color) {
