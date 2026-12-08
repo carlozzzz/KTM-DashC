@@ -13,7 +13,8 @@ final class Telemetry {
         THROTTLE(0x11, "Farfalla", "%"),
         INTAKE(0x0F, "Aria aspirata", "°C"),
         MIL(0x01, "Spia motore", ""),
-        GEAR(-1, "Marcia", "");
+        GEAR(-1, "Marcia", ""),
+        SIDESTAND(-1, "Cavalletto", "");
 
         final int pid;
         final String label;

@@ -192,7 +192,7 @@ public final class MainActivity extends Activity {
         shortcutActive = false;
         returnButton.hide();
         dedicatedHome = PowerMonitor.isDefaultHome(this);
-        PowerMonitor.ensureRunning(this);
+        if (!isStockBuild()) PowerMonitor.ensureRunning(this);
         updatePower();
         applyImmersiveMode();
         appShortcuts.refresh();
@@ -360,6 +360,10 @@ public final class MainActivity extends Activity {
     }
 
     private void openShortcut(Intent intent) {
+        if (isStockBuild()) {
+            launchShortcut(intent);
+            return;
+        }
         if (Settings.canDrawOverlays(this)) {
             launchShortcut(intent);
             return;
@@ -418,24 +422,30 @@ public final class MainActivity extends Activity {
         render();
     }
 
+    private boolean isStockBuild() {
+        return "it.antoniogiudice.ktm690dash.stock".equals(getPackageName());
+    }
+
     private void showMaintenance() {
         if (!hasWindowFocus() || maintenanceMenu != null) return;
-        String[] labels = {"KTM Deep Standby", "Impostazioni Android", "Bluetooth", "Wi-Fi", "Mostra barre Android",
-                "Apri launcher originale", "Ripristina dashboard",
-                "Backup statistiche", demo ? "Esci dalla demo" : "Modalità demo", "Cerca aggiornamenti", "Info"};
-        Runnable[] actions = {
-                this::showStandbySettings,
-                () -> startActivity(new Intent(Settings.ACTION_SETTINGS)),
-                this::openBluetoothSettings,
-                () -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)),
-                () -> { maintenance = true; applyImmersiveMode(); },
-                this::openOriginalHome,
-                this::restoreImmersive,
-                this::showStatsBackup,
-                this::toggleDemo,
-                () -> { if (dashUpdates == null) dashUpdates = new DashUpdates(this); dashUpdates.check(); },
-                this::showInfo
-        };
+        boolean stock = isStockBuild();
+        java.util.LinkedHashMap<String, Runnable> entries = new java.util.LinkedHashMap<>();
+        if (!stock) entries.put("KTM Deep Standby", this::showStandbySettings);
+        entries.put("Impostazioni Android", () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
+        entries.put("Bluetooth", this::openBluetoothSettings);
+        entries.put("Wi-Fi", () -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+        entries.put("Mostra barre Android", () -> { maintenance = true; applyImmersiveMode(); });
+        if (!stock) entries.put("Apri launcher originale", this::openOriginalHome);
+        entries.put("Ripristina dashboard", this::restoreImmersive);
+        entries.put("Backup statistiche", this::showStatsBackup);
+        entries.put(demo ? "Esci dalla demo" : "Modalità demo", this::toggleDemo);
+        if (!stock) entries.put("Cerca aggiornamenti", () -> {
+            if (dashUpdates == null) dashUpdates = new DashUpdates(this);
+            dashUpdates.check();
+        });
+        entries.put("Info", this::showInfo);
+        String[] labels = entries.keySet().toArray(new String[0]);
+        Runnable[] actions = entries.values().toArray(new Runnable[0]);
         maintenanceMenu = new AlertDialog.Builder(this)
                 .setTitle("Manutenzione")
                 .setItems(labels, (dialog, item) -> actions[item].run())
@@ -1096,7 +1106,7 @@ public final class MainActivity extends Activity {
                             if (current != Connection.this) return;
                             readings.put(metric, new Reading(value, source, timestamp));
                             if (metric == Metric.SPEED) recordSpeed(Connection.this, value, timestamp);
-                            if (metric == Metric.RPM || metric == Metric.SPEED) render();
+                            if (metric == Metric.RPM || metric == Metric.SPEED || metric == Metric.SIDESTAND) render();
                         });
                     }
 
@@ -1205,6 +1215,8 @@ public final class MainActivity extends Activity {
         Double voltage = freshValue(Metric.VOLTAGE, now);
         Double rpm = freshValue(Metric.RPM, now);
         Double mil = freshValue(Metric.MIL, now);
+        Double stand = obdConnected ? freshValue(Metric.SIDESTAND, now) : null;
+        Boolean standDown = stand == null ? null : stand != 0;
         boolean adapterVoltage = voltage != null && !"V".equals(readings.get(Metric.VOLTAGE).source);
         int demoPhase = demo ? (int) (((now - demoStart) / 8000) % 4) : 0;
         String time = android.text.format.DateFormat.getTimeFormat(this)
@@ -1213,6 +1225,7 @@ public final class MainActivity extends Activity {
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
                 demo ? Boolean.valueOf(demoPhase == 3) : Telemetry.engineLamp(obdConnected, rpm, mil),
+                demo ? Boolean.valueOf(demoPhase == 0) : standDown,
                 demo ? demoPhase == 3 : null,
                 decimal((demo ? demoTrips : rideTrips)[selectedTrip].kilometres()),
                 time, selectedTrip + 1);
@@ -1222,7 +1235,8 @@ public final class MainActivity extends Activity {
         Reading reading = readings.get(metric);
         if (metric == Metric.GEAR) return reading != null
                 && Telemetry.gearFresh(demo || obdConnected, now - reading.time) ? reading.value : null;
-        long expiry = metric == Metric.MIL ? 8500
+        long expiry = metric == Metric.SIDESTAND ? PollSchedule.STAND_FRESH_MS
+                : metric == Metric.MIL ? 8500
                 : metric == Metric.THROTTLE || metric == Metric.COOLANT
                 || metric == Metric.VOLTAGE || metric == Metric.INTAKE ? 7500 : 3500;
         return reading == null || now - reading.time > expiry ? null : reading.value;
