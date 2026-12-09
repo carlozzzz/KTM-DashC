@@ -1,0 +1,22 @@
+{
+  "schema": 1,
+  "name": "Rally Blu",
+  "tachometer": "hook",
+  "colors": {
+    "background": "#11181E",
+    "panelTop": "#2A3D49",
+    "panelBottom": "#18252E",
+    "accent": "#83DCFF",
+    "gear": "#B0E8FF",
+    "track": "#334755"
+  },
+  "layout": {
+    "speedX": 455,
+    "rpmX": 204,
+    "gearX": 779,
+    "speedSize": 141,
+    "gearSize": 94,
+    "segments": 36,
+    "lean": 12
+  }
+}

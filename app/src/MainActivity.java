@@ -45,8 +45,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.LinearLayout;
-import android.widget.TableLayout;
-import android.widget.TableRow;
 import android.widget.TextView;
 
 import org.json.JSONException;
@@ -160,6 +158,7 @@ public final class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         warningLamps = getPreferences(MODE_PRIVATE).getInt("warning_lamps", WarningLamps.DEFAULTS);
+        pollIntervals = readPollIntervals();
         standby = new DeepStandby(this);
         returnButton = new DashboardReturnButton(this, this::returnFromShortcut);
         SharedPreferences preferences = getPreferences(MODE_PRIVATE);
@@ -340,6 +339,7 @@ public final class MainActivity extends Activity {
         setContentView(page);
 
         dashboard = new DashboardView(this, landscape, this::switchTrip, this::resetTrip);
+        ThemeStore.load(this,dashboard);
         page.addView(dashboard, new LinearLayout.LayoutParams(-1, 0, 1));
 
         status = text(message, 13, MUTED, true);
@@ -454,36 +454,71 @@ public final class MainActivity extends Activity {
         return "it.antoniogiudice.ktm690dash.stock".equals(getPackageName());
     }
 
+    private final DashPanels panels = new DashPanels(this);
+    private static final Metric[] DRIVE_METRICS = {
+        Metric.RPM, Metric.SPEED, Metric.GEAR, Metric.COOLANT, Metric.INTAKE, Metric.VOLTAGE, Metric.THROTTLE
+    };
+    private static final String[] DRIVE_LABELS = {
+        "Giri motore", "Velocità", "Marcia", "Temperatura liquido", "Temperatura aria", "Tensione batteria", "Apertura gas"
+    };
+    private volatile PollIntervals pollIntervals = PollIntervals.DEFAULTS;
+
+    private PollIntervals readPollIntervals() {
+        PollIntervals value = PollIntervals.DEFAULTS;
+        SharedPreferences p = getPreferences(MODE_PRIVATE);
+        for (Metric m : Metric.values()) {
+            try { value = value.with(m,p.getLong("poll_ms_" + m.name(), value.get(m))); }
+            catch (RuntimeException ignored) { /* Default for corrupt or obsolete values. */ }
+        }
+        return value;
+    }
+
+    private void savePollIntervals(PollIntervals value) {
+        pollIntervals = value;
+        SharedPreferences.Editor edit = getPreferences(MODE_PRIVATE).edit();
+        for (Metric m : Metric.values()) edit.putLong("poll_ms_" + m.name(), value.get(m));
+        edit.apply();
+    }
+
+    private void maintenanceEntry(LinearLayout group, String title, String hint, Runnable action) {
+        if(group.getChildCount()>1)panels.divider(group);
+        panels.entry(group,title,hint,() -> {
+            AlertDialog current=maintenanceMenu;
+            if(current!=null)current.dismiss();
+            action.run();
+        });
+    }
+
     private void showMaintenance() {
         if (!hasWindowFocus() || maintenanceMenu != null) return;
         boolean stock = isStockBuild();
-        java.util.LinkedHashMap<String, Runnable> entries = new java.util.LinkedHashMap<>();
-        if (!stock) entries.put("KTM Deep Standby", this::showStandbySettings);
-        if (!stock) entries.put("Tasto Bixby", this::showBixbySettings);
-        entries.put("Impostazioni Android", () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
-        entries.put("Bluetooth", this::openBluetoothSettings);
-        entries.put("Wi-Fi", () -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
-        entries.put("Mostra barre Android", () -> { maintenance = true; applyImmersiveMode(); });
-        if (!stock) entries.put("Apri launcher originale", this::openOriginalHome);
-        entries.put("Ripristina dashboard", this::restoreImmersive);
-        entries.put("Backup statistiche", this::showStatsBackup);
-        entries.put("Spie", this::showWarningLamps);
-        if (!stock) entries.put("Schermo sotto carica", this::showScreenWhilePowered);
-        entries.put(demo ? "Esci dalla demo" : "Modalit? demo", this::toggleDemo);
-        if (!stock) entries.put("Cerca aggiornamenti", () -> {
-            if (dashUpdates == null) dashUpdates = new DashUpdates(this);
+        LinearLayout left=panels.stack(),right=panels.stack();
+        LinearLayout dash=panels.card("CRUSCOTTO"), power=panels.card("ALIMENTAZIONE E DATI");
+        LinearLayout androidGroup=panels.card("ANDROID E CONNESSIONI"), version=panels.card("VERSIONE");
+        maintenanceEntry(dash,"Spie","Interruttori e intervalli di lettura OBD",this::showWarningLamps);
+        maintenanceEntry(dash,"Tema cruscotto","Classico, Rilievo 3D e temi importati",() -> ThemeStore.show(this,dashboard));
+        if(!stock)maintenanceEntry(dash,"Tasto Bixby","Cambio rapido tra le app",this::showBixbySettings);
+        maintenanceEntry(dash,"Ripristina dashboard","Torna alla visualizzazione a tutto schermo",this::restoreImmersive);
+        maintenanceEntry(dash,demo?"Esci dalla demo":"Modalità demo","Prova con dati simulati",this::toggleDemo);
+        if(!stock){
+            maintenanceEntry(power,"KTM Deep Standby","Risparmio energetico senza alimentazione",this::showStandbySettings);
+            maintenanceEntry(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
+        }
+        maintenanceEntry(power,"Backup statistiche","Esporta o ripristina viaggi e contatori",this::showStatsBackup);
+        maintenanceEntry(androidGroup,"Bluetooth","Impostazioni e adattatore OBD",this::openBluetoothSettings);
+        maintenanceEntry(androidGroup,"Wi-Fi","Reti e connessione",() -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
+        maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
+        maintenanceEntry(androidGroup,"Mostra barre Android","Visualizza le barre di sistema",() -> {maintenance=true; applyImmersiveMode();});
+        if(!stock)maintenanceEntry(androidGroup,"Apri launcher originale","Torna alla schermata Home di Android",this::openOriginalHome);
+        if(!stock)maintenanceEntry(version,"Cerca aggiornamenti","Controlla le release su GitHub",() -> {
+            if(dashUpdates==null) dashUpdates=new DashUpdates(this);
             dashUpdates.check();
         });
-        entries.put("Info", this::showInfo);
-        String[] labels = entries.keySet().toArray(new String[0]);
-        Runnable[] actions = entries.values().toArray(new Runnable[0]);
-        maintenanceMenu = new AlertDialog.Builder(this)
-                .setTitle("Manutenzione")
-                .setItems(labels, (dialog, item) -> actions[item].run())
-                .setNegativeButton("Chiudi", null)
-                .create();
-        maintenanceMenu.setOnDismissListener(dialog -> maintenanceMenu = null);
-        maintenanceMenu.show();
+        maintenanceEntry(version,"Info","Versione di DashOS e informazioni sulla build",this::showInfo);
+        panels.addCard(left,dash);panels.addCard(left,power);
+        panels.addCard(right,androidGroup);panels.addCard(right,version);
+        maintenanceMenu=panels.open("Manutenzione","Impostazioni del cruscotto e del telefono",panels.columns(left,right),null,null);
+        maintenanceMenu.setOnDismissListener(dialog -> maintenanceMenu=null);
     }
 
     private void showScreenWhilePowered() {
@@ -499,46 +534,152 @@ public final class MainActivity extends Activity {
         view.addView(toggle);
         TextView note = new TextView(this);
         note.setTextSize(13);
-        note.setText("Funziona in tutte le app mentre DashOS � il launcher e il telefono � alimentato. "
-                + "Non forza la luminosit� al massimo. Senza alimentazione torna a valere il timeout di Android.");
+        note.setText("Funziona in tutte le app mentre DashOS è il launcher e il telefono è alimentato. "
+                + "Non forza la luminosità al massimo. Senza alimentazione torna a valere il timeout di Android.");
         view.addView(note);
         new AlertDialog.Builder(this).setTitle("Schermo sotto carica").setView(view)
                 .setPositiveButton("Chiudi", null).show();
     }
 
-    private void showWarningLamps() {
-        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
-        content.setOrientation(android.widget.LinearLayout.VERTICAL);
-        content.setPadding(dp(24), dp(4), dp(24), dp(12));
-        addLampToggle(content, "Motore", WarningLamps.ENGINE, Metric.MIL);
-        addLampToggle(content, "Cavalletto", WarningLamps.SIDESTAND, Metric.SIDESTAND);
-        addLampToggle(content, "Riserva benzina", WarningLamps.FUEL, null);
-        TextView note = new TextView(this);
-        note.setTextSize(13);
-        note.setPadding(0, dp(10), 0, 0);
-        note.setText("Alcune spie, soprattutto quella del cavalletto, possono rallentare "
-                + "l'aggiornamento di marcia, giri e velocit?. Le impostazioni non influiscono "
-                + "sulle spie originali della moto. La lettura della riserva sulla KTM ? ancora da verificare.");
-        content.addView(note);
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(content);
-        new AlertDialog.Builder(this).setTitle("Spie").setView(scroll)
-                .setPositiveButton("Chiudi", null).show();
+    private final class IntervalControl {
+        final Metric metric;
+        final EditText field;
+        final TextView minus,plus;
+        boolean refreshing;
+        IntervalControl(Metric m,String label) {
+            metric=m;
+            field=new EditText(MainActivity.this);
+            field.setSingleLine(true);field.setTextSize(15);field.setGravity(Gravity.CENTER);
+            field.setTextColor(DashPanels.WHITE);
+            field.setPadding(dp(3),0,dp(3),0);
+            field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            field.setKeyListener(android.text.method.DigitsKeyListener.getInstance("0123456789.,"));
+            field.setContentDescription("Intervallo in secondi: "+label);
+            field.setHintTextColor(DashPanels.MUTED);
+            field.setBackground(panels.shape(DashPanels.BG,DashPanels.DIVIDER,6));
+            minus=panels.button("−",false,() -> nudge(-1));
+            plus=panels.button("+",false,() -> nudge(1));
+            minus.setContentDescription("Riduci intervallo: "+label);
+            plus.setContentDescription("Aumenta intervallo: "+label);
+            field.setOnFocusChangeListener((v,hasFocus) -> {if(!hasFocus && !refreshing) commit();});
+            field.setOnEditorActionListener((v,id,event) -> {
+                if(id==android.view.inputmethod.EditorInfo.IME_ACTION_DONE
+                        ||(event!=null&&event.getKeyCode()==android.view.KeyEvent.KEYCODE_ENTER)){
+                    field.clearFocus();return true;
+                }
+                return false;
+            });
+            field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            refresh();
+        }
+        private void commit() {
+            if(!field.isEnabled())return;
+            String value=field.getText().toString().trim().replace(',','.');
+            try {
+                long millis=value.isEmpty()&&PollIntervals.allowsAuto(metric)?0L:
+                        new java.math.BigDecimal(value).movePointRight(3).longValueExact();
+                savePollIntervals(pollIntervals.with(metric,millis));
+            } catch (RuntimeException invalid) {
+                android.widget.Toast.makeText(MainActivity.this,"Intervallo non valido: "+
+                        formatInterval(PollIntervals.minimum(metric))+"–"+
+                        formatInterval(PollIntervals.maximum(metric))+" secondi",android.widget.Toast.LENGTH_SHORT).show();
+            }
+            refresh();
+        }
+        private void nudge(int direction) {
+            if(field.hasFocus())field.clearFocus();
+            long old=pollIntervals.get(metric),min=PollIntervals.minimum(metric),max=PollIntervals.maximum(metric);
+            long next=old==0?min:old+direction*100;
+            if(old==0 && direction<0)return;
+            if(next<min && PollIntervals.allowsAuto(metric))next=0;
+            else next=Math.max(min,Math.min(max,next));
+            savePollIntervals(pollIntervals.with(metric,next));
+            refresh();
+        }
+        void refresh() {
+            refreshing=true;
+            long v=pollIntervals.get(metric);
+            field.setHint(v==0?"Auto":"");
+            field.setText(v==0?"":formatInterval(v));
+            refreshing=false;
+        }
+        void enabled(boolean on) {
+            field.setEnabled(on);minus.setEnabled(on);plus.setEnabled(on);
+            field.setAlpha(on?1:.45f);minus.setAlpha(on?1:.45f);plus.setAlpha(on?1:.45f);
+        }
+        View view() {
+            LinearLayout row=panels.row();
+            row.addView(minus);
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(65),dp(44));
+            lp.leftMargin=dp(5);row.addView(field,lp);
+            row.addView(plus);
+            return row;
+        }
     }
 
-    private void addLampToggle(android.widget.LinearLayout content, String label, int bit, Metric metric) {
-        android.widget.Switch toggle = new android.widget.Switch(this);
-        toggle.setText(label);
-        toggle.setMinHeight(dp(48));
-        toggle.setChecked(WarningLamps.enabled(warningLamps, bit));
-        toggle.setOnCheckedChangeListener((button, checked) -> {
-            warningLamps = checked ? warningLamps | bit : warningLamps & ~bit;
-            getPreferences(MODE_PRIVATE).edit().putInt("warning_lamps", warningLamps).apply();
-            if (metric != null) readings.remove(metric);
-            render();
-        });
-        content.addView(toggle);
+    private static String formatInterval(long ms) {
+        return new java.math.BigDecimal(ms).movePointLeft(3).stripTrailingZeros().toPlainString().replace('.',',');
     }
+
+    private void setWarningLamp(int bit,Metric metric,boolean checked) {
+        warningLamps=checked?warningLamps | bit:warningLamps & ~bit;
+        getPreferences(MODE_PRIVATE).edit().putInt("warning_lamps",warningLamps).apply();
+        if(metric!=null)readings.remove(metric);
+        render();
+    }
+
+    private void showWarningLamps() {
+        LinearLayout left=panels.stack(),right=panels.stack(),outer=panels.stack();
+        LinearLayout drive=panels.card("DATI DI GUIDA"), lamps=panels.card("SPIE"),other=panels.card("ALTRI VALORI");
+        ArrayList<IntervalControl> controls=new ArrayList<>();
+        for(int i=0;i<DRIVE_METRICS.length;i++){
+            if(i>0)panels.divider(drive);
+            LinearLayout row=panels.row();row.setMinimumHeight(dp(49));
+            row.addView(panels.text(DRIVE_LABELS[i],14,DashPanels.WHITE,true),new LinearLayout.LayoutParams(0,-2,1));
+            IntervalControl c=new IntervalControl(DRIVE_METRICS[i],DRIVE_LABELS[i]);controls.add(c);
+            row.addView(c.view());drive.addView(row);
+        }
+        lampRow(lamps,"Motore",WarningLamps.ENGINE,Metric.MIL,controls);
+        panels.divider(lamps);lampRow(lamps,"Cavalletto",WarningLamps.SIDESTAND,Metric.SIDESTAND,controls);
+        panels.divider(lamps);lampRow(lamps,"Riserva benzina",WarningLamps.FUEL,null,controls);
+        for(String s:new String[]{"Trip 1 / 2 · Calcolato","Orologio · Di sistema"}){
+            TextView label=panels.text(s,14,DashPanels.MUTED,false);
+            label.setPadding(0,dp(9),0,dp(9));other.addView(label);
+        }
+        panels.addCard(left,drive);panels.addCard(right,lamps);panels.addCard(right,other);
+        outer.addView(panels.columns(left,right));
+        TextView note=panels.text("Auto legge a ogni ciclo. Intervalli brevi possono rallentare gli altri dati. "+
+                "Per tornare ad Auto, svuota il campo. Le impostazioni non cambiano le spie originali della moto.",12,DashPanels.MUTED,false);
+        note.setPadding(dp(3),dp(3),dp(3),dp(9));outer.addView(note);
+        AlertDialog sheet=panels.open("Spie","Intervalli in secondi  ·  Modifica il numero o usa − e +",outer,"Predefiniti",
+                () -> {
+                    for(IntervalControl c:controls)if(c.field.hasFocus())c.field.clearFocus();
+                    savePollIntervals(PollIntervals.DEFAULTS);for(IntervalControl c:controls)c.refresh();
+                });
+        sheet.setOnDismissListener(dialog -> {for(IntervalControl c:controls)if(c.field.hasFocus())c.field.clearFocus();});
+    }
+
+    private void lampRow(LinearLayout parent,String name,int bit,Metric m,ArrayList<IntervalControl> controls) {
+        LinearLayout group=panels.stack(),row=panels.row();
+        group.setPadding(0,dp(4),0,dp(4));
+        android.widget.Switch toggle=new android.widget.Switch(this);
+        toggle.setText(name);toggle.setTextSize(14);toggle.setTextColor(DashPanels.WHITE);toggle.setMinHeight(dp(44));
+        toggle.setChecked(WarningLamps.enabled(warningLamps,bit));
+        row.addView(toggle,new LinearLayout.LayoutParams(0,-2,1));
+        IntervalControl c=m==null?null:new IntervalControl(m,name);
+        if(c==null){
+            TextView message=panels.text("Segnale non disponibile",11,DashPanels.MUTED,false);
+            message.setPadding(dp(8),0,0,0);row.addView(message);
+        } else {
+            controls.add(c);c.enabled(toggle.isChecked());row.addView(c.view());
+        }
+        toggle.setOnCheckedChangeListener((button,checked) -> {
+            if(c!=null&&c.field.hasFocus())c.field.clearFocus();
+            setWarningLamp(bit,m,checked);if(c!=null)c.enabled(checked);
+        });
+        group.addView(row);parent.addView(group);
+    }
+
 
     private void showBixbySettings() {
         AccessibilityManager manager = getSystemService(AccessibilityManager.class);
@@ -606,6 +747,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (ThemeStore.onActivityResult(this,dashboard,requestCode,resultCode,data)) return;
         if (requestCode != EXPORT_STATS && requestCode != IMPORT_STATS) return;
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
@@ -812,42 +954,39 @@ public final class MainActivity extends Activity {
     }
 
     private void showStats() {
-        RideStats last = demo ? new RideStats(128.4, 8_520_000, 112) : rideHistory.last();
-        RideStats total = demo ? new RideStats(2486.7, 176_160_000, 137) : rideHistory.total();
-        TableLayout table = new TableLayout(this);
-        table.setPadding(dp(18), dp(6), dp(18), 0);
-        for (int col = 0; col < 3; col++) table.setColumnStretchable(col, true);
-        addStatsRow(table, "Dato", "Ultimo viaggio", "Totale storico", true);
-        addStatsRow(table, "Velocit? max", speedStat(last, true), speedStat(total, true), false);
-        addStatsRow(table, "Velocit? media", speedStat(last, false), speedStat(total, false), false);
-        addStatsRow(table, "Distanza", distanceStat(last), distanceStat(total), false);
-        addStatsRow(table, "Durata", durationStat(last), durationStat(total), false);
-        TextView note = text(demo ? "Dati simulati"
-                : last.available() ? "Viaggi conclusi" : "Nessun viaggio concluso",
-                12, MUTED, false);
-        note.setPadding(dp(18), dp(7), dp(18), dp(5));
-        LinearLayout content = column();
-        content.addView(table);
-        content.addView(note);
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(content);
-        new AlertDialog.Builder(this).setTitle("Statistiche").setView(scroll)
-                .setPositiveButton("Chiudi", null).show();
+        RideStats last=demo?new RideStats(128.4,8_520_000,112):rideHistory.last();
+        RideStats total=demo?new RideStats(2486.7,176_160_000,137):rideHistory.total();
+        LinearLayout left=panels.stack(),right=panels.stack(),body=panels.stack();
+        panels.addCard(left,statsCard("Ultimo viaggio",last));
+        panels.addCard(right,statsCard("Totale storico",total));
+        body.addView(panels.columns(left,right));
+        TextView note=panels.text(demo?"Dati simulati":last.available()?"Viaggi conclusi":"Nessun viaggio concluso",12,DashPanels.MUTED,false);
+        note.setPadding(dp(6),dp(3),dp(6),dp(6));body.addView(note);
+        panels.open("Statistiche","Riepilogo dei viaggi conclusi",body,null,null);
     }
 
-    private void addStatsRow(TableLayout table, String label, String last, String total, boolean header) {
-        TableRow row = new TableRow(this);
-        String[] values = {label, last, total};
-        for (int col = 0; col < values.length; col++) {
-            TextView cell = text(values[col], header ? 13 : 14,
-                    header ? (col == 0 ? MUTED : ORANGE) : (col == 0 ? MUTED : PEARL),
-                    header || col > 0);
-            cell.setGravity(col == 0 ? Gravity.START : Gravity.END);
-            cell.setPadding(dp(3), dp(7), dp(3), dp(7));
-            row.addView(cell);
-        }
-        table.addView(row);
+    private LinearLayout statsCard(String title,RideStats data) {
+        LinearLayout card=panels.card(title);
+        statsValue(card,"DISTANZA",distanceStat(data),panels.wide()?39:34);
+        panels.divider(card);
+        statsValue(card,"DURATA",durationStat(data),25);
+        panels.divider(card);
+        LinearLayout speeds=panels.row();
+        LinearLayout average=panels.stack(),max=panels.stack();
+        statsValue(average,"VELOCITÀ MEDIA",speedStat(data,false),20);
+        statsValue(max,"VELOCITÀ MASSIMA",speedStat(data,true),20);
+        speeds.addView(average,new LinearLayout.LayoutParams(0,-2,1));
+        speeds.addView(max,new LinearLayout.LayoutParams(0,-2,1));
+        card.addView(speeds);return card;
     }
+
+    private void statsValue(LinearLayout group,String title,String value,int size) {
+        TextView label=panels.text(title,11,DashPanels.MUTED,true);
+        label.setPadding(0,dp(8),0,0);group.addView(label);
+        TextView number=panels.text(value,size,DashPanels.WHITE,true);
+        number.setPadding(0,0,0,dp(8));group.addView(number);
+    }
+
 
     private static String speedStat(RideStats stats, boolean maximum) {
         if (!stats.available()) return "-";
@@ -1247,7 +1386,7 @@ public final class MainActivity extends Activity {
                             render();
                         });
                     }
-                }, obdTrace, fastReplyBlocked, () -> warningLamps).run();
+                }, obdTrace, fastReplyBlocked, () -> warningLamps, () -> pollIntervals).run();
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             } catch (IOException | SecurityException error) {
@@ -1287,7 +1426,7 @@ public final class MainActivity extends Activity {
             demo = true;
             for (TripMeter trip : demoTrips) trip.reset();
             demoStart = SystemClock.elapsedRealtime();
-            message = "Demo ? dati simulati";
+            message = "Demo · dati simulati";
             simulate();
         } else connectSavedAdapter();
         render();
@@ -1349,13 +1488,9 @@ public final class MainActivity extends Activity {
 
     private Double freshValue(Metric metric, long now) {
         Reading reading = readings.get(metric);
-        if (metric == Metric.GEAR) return reading != null
-                && Telemetry.gearFresh(demo || obdConnected, now - reading.time) ? reading.value : null;
-        long expiry = metric == Metric.MIL ? 8500
-                : metric == Metric.SIDESTAND ? PollSchedule.STAND_FRESH_MS
-                : metric == Metric.THROTTLE || metric == Metric.COOLANT
-                || metric == Metric.VOLTAGE || metric == Metric.INTAKE ? 7500 : 3500;
-        return reading == null || now - reading.time > expiry ? null : reading.value;
+        if (reading == null || (metric == Metric.GEAR && !demo && !obdConnected)) return null;
+        long age=now-reading.time;
+        return age>=0 && age<=(demo?PollIntervals.DEFAULTS:pollIntervals).freshFor(metric)?reading.value:null;
     }
 
     private String display(Metric metric, long now) {

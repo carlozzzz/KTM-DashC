@@ -1,0 +1,31 @@
+# Creare un tema per KTM DashOS
+
+Da **0.4.35**, Galaxy e Global possono importare temi del cruscotto senza aggiornare o rifirmare l'APK. I temi cambiano l'aspetto in orizzontale, non la telemetria, i Trip, il comportamento delle spie o l'animazione di base. In verticale si vede il Classico, anche se hai scelto un altro tema per il cruscotto orizzontale.
+
+## Prova in tre passaggi
+
+1. Scarica [Rally Blu](themes/rally-blu.json) e fanne una copia. Aprila in un editor di testo (ad esempio Blocco note) e cambia il valore di `name` e un colore.
+2. Salva il file con estensione `.json` e codifica UTF-8. Copialo sul telefono, ad esempio in Download.
+3. A moto ferma, tieni premuto **OBD → Manutenzione → Tema cruscotto → Importa tema** e seleziona il file. Il tema viene attivato subito. Per tornare indietro, seleziona **Classico**; puoi selezionare anche **Rilievo 3D**, già incluso.
+
+Puoi salvare fino a otto temi importati. Importandone uno con lo stesso nome sostituisci quello importato in precedenza, senza modificare i temi integrati. Condividi il JSON, non l'APK.
+
+## Formato 1
+
+I campi obbligatori sono `schema: 1` e `name` (1–32 caratteri). Il resto è facoltativo e usa i valori di Rilievo 3D. Il file va compilato come un singolo oggetto JSON, senza chiavi estranee, con un limite di 8 KiB. Non supporta script, immagini, URL o altre risorse esterne.
+
+- `tachometer`: `"hook"` per l'uncino o `"straight"` per una barra orizzontale.
+- `colors`: valori esadecimali opachi nel formato `#RRGGBB`. `background` è lo sfondo; `panelTop` e `panelBottom` danno rilievo ai riquadri; `accent` colora contagiri e unità km/h; `gear` colora le marce; `track` colora i tasselli spenti. Usa sfondi scuri e accenti chiari: DashOS verifica il contrasto di etichette, marcia e unità km/h e non applica un tema illeggibile.
+- `layout`: posizioni e misure sulla griglia orizzontale 880 × 360 interna al cruscotto. I valori sono interi, non millimetri né pixel fisici.
+
+| Campo | Valore base | Intervallo | Effetto |
+| --- | ---: | --- | --- |
+| `speedX` | 455 | 433–477 | Centro della velocità; l'unità mantiene un proprio punto fisso. |
+| `rpmX` | 204 | 173–228 | Centro della lettura numerica dei giri. |
+| `gearX` | 779 | 744–799 | Centro del riquadro marcia. |
+| `speedSize` | 141 | 105–150 | Dimensione massima delle cifre della velocità; può essere ridotta per riservare spazio a tutte e tre le cifre. |
+| `gearSize` | 94 | 70–105 | Dimensione della marcia. |
+| `segments` | 36 | 24–48 | Numero dei tasselli. |
+| `lean` | 12 | 5–24 | Inclinazione del tratto ascendente a bassi giri (solo con l'uncino). |
+
+La prova più utile: apri **Modalità demo** da Manutenzione e controlla che velocità e unità siano leggibili con due e tre cifre. Non è necessario collegare la moto.

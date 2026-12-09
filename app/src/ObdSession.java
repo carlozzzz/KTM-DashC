@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.function.Function;
 import java.util.function.IntSupplier;
+import java.util.function.Supplier;
 import static it.antoniogiudice.ktm690dash.Telemetry.Metric;
 
 final class ObdSession {
@@ -26,6 +27,7 @@ final class ObdSession {
     private boolean gearSeen;
     private boolean canReadStand;
     private final IntSupplier warningLamps;
+    private final Supplier<PollIntervals> pollIntervals;
     private long standRetryAt;
     private long lastObdData;
     private long lastZeroSpeed = -1;
@@ -40,7 +42,14 @@ final class ObdSession {
 
     ObdSession(InputStream input, OutputStream output, Listener listener, ObdTrace trace,
                java.util.concurrent.atomic.AtomicBoolean fastReplyBlocked, IntSupplier warningLamps) {
+        this(input, output, listener, trace, fastReplyBlocked, warningLamps, () -> PollIntervals.DEFAULTS);
+    }
+
+    ObdSession(InputStream input, OutputStream output, Listener listener, ObdTrace trace,
+               java.util.concurrent.atomic.AtomicBoolean fastReplyBlocked, IntSupplier warningLamps,
+               Supplier<PollIntervals> pollIntervals) {
         this.warningLamps = warningLamps;
+        this.pollIntervals = pollIntervals;
         this.trace = trace;
         this.fastReplyBlocked = fastReplyBlocked;
         this.input = input;
@@ -72,19 +81,20 @@ final class ObdSession {
         PollSchedule schedule = new PollSchedule(now());
         while (!Thread.currentThread().isInterrupted()) {
             long cycleStarted = now();
-            poll(Metric.RPM);
-            poll(Metric.SPEED);
+            PollIntervals intervals = pollIntervals.get();
+            if (schedule.priorityDue(Metric.RPM, cycleStarted, intervals)) poll(Metric.RPM);
+            if (schedule.priorityDue(Metric.SPEED, now(), intervals)) poll(Metric.SPEED);
             long scheduledAt = now();
             int lamps = warningLamps.getAsInt();
             Metric auxiliary = schedule.next(scheduledAt, canMonitor,
                     WarningLamps.enabled(lamps, WarningLamps.SIDESTAND)
                             && canReadStand && scheduledAt >= standRetryAt,
-                    WarningLamps.enabled(lamps, WarningLamps.ENGINE));
+                    WarningLamps.enabled(lamps, WarningLamps.ENGINE), intervals);
             if (auxiliary == Metric.GEAR) monitorGear();
             else if (auxiliary == Metric.SIDESTAND) monitorStand();
             else if (auxiliary != null) poll(auxiliary);
             if (now() - lastObdData > 4500) {
-                throw new IOException("La centralina non risponde pi�.");
+                throw new IOException("La centralina non risponde più.");
             }
             long wait = PollSchedule.MIN_PAIR_MS - (now() - cycleStarted);
             if (wait > 0) Thread.sleep(wait);
@@ -107,7 +117,7 @@ final class ObdSession {
         }
         if (metric == Metric.VOLTAGE && value == null) {
             value = Telemetry.adapterVoltage(command("ATRV", 1200));
-            source = "V � adattatore";
+            source = "V · adattatore";
         }
         if (metric == Metric.SPEED) lastZeroSpeed = value != null && value == 0 ? now() : -1;
         listener.reading(metric, value, value == null ? "Dato non disponibile" : source);

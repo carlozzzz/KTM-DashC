@@ -1,6 +1,6 @@
 # Build KTM DashOS from source
 
-This checkout contains the Android app only. It tracks the application code of **0.4.34**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
+This checkout contains the Android app only. It tracks the application code of **0.4.35**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
 
 ## Requirements
 
@@ -52,5 +52,31 @@ adb install -r build/KTM-DashOS-dev.apk
 
 - `app/src/`: Java dashboard, Bluetooth OBD client, trip statistics, and device integration.
 - `app/res/`: Android layouts/styles, icons, and system service declarations.
-- `app/AndroidManifest.xml`: authoritative app manifest; the build derives a temporary development manifest.
+- `app/AndroidManifest.xml`: authoritative app manifest; the build derives temporary development and Global manifests.
 - `tests/`: Java tests, including telemetry and animation logic.
+## Global variant for standard Android
+
+The Global APK (`KTMDashOS-<version>-global.apk`) is an ordinary landscape app
+for Android 13 and later. Its application ID stays
+`it.antoniogiudice.ktm690dash.stock`, preserving continuity with earlier Android
+builds signed with the same key. It is not a Home replacement and does not
+include the Galaxy-specific device administrator, boot receivers, Bixby
+accessibility service, power service, or in-app APK installer. The only
+requested app permission is **Nearby devices** (`BLUETOOTH_CONNECT`) for a
+paired Bluetooth Classic OBD adapter. Android may separately ask the user to
+allow the app holding the APK (e.g. their browser) to install apps; the Global
+app itself does not request that permission. Telemetry depends on the adapter
+and the motorcycle ECU, and KTM-specific CAN readings are not universal.
+
+Use a persistent private signing key and keep its password out of the
+repository and shell command history. With the signing password available in
+`DASHOS_STOCK_SIGN_PASS`, run:
+
+```sh
+python3 tools/build.py --global --key-store /path/to/your-signing.p12 --key-alias your-key-alias
+```
+
+On Windows, maintainers who already have the DPAPI-protected Global signing
+pair can use `tools/Build-Global.ps1 -KeyDirectory <private-directory>`.
+The maintainer key is not distributed with the source. A fork signed with a
+different key cannot update the official installation.

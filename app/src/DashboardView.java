@@ -2,6 +2,8 @@ package it.antoniogiudice.ktm690dash;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
@@ -54,6 +56,10 @@ final class DashboardView extends FrameLayout {
     private int tripNumber = 1;
     private String clock = "";
     private boolean adapterVoltage;
+    private ThemeProfile theme;
+    private ThemeTachometer themedTacho;
+    private LinearGradient themedHeaderFill, themedGearFill;
+    private float themedSpeedSize;
 
     DashboardView(Context context, boolean landscape, Runnable switchTrip, Runnable resetTrip) {
         super(context);
@@ -81,6 +87,28 @@ final class DashboardView extends FrameLayout {
         setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_YES);
     }
 
+    boolean supportsReliefTheme() { return landscape; }
+
+    void setThemeProfile(ThemeProfile profile) {
+        theme = profile;
+        themedTacho = profile != null && landscape ? new ThemeTachometer(profile) : null;
+        if (themedTacho != null) {
+            themedHeaderFill = new LinearGradient(13, 14, 13, 68,
+                    profile.panelTop, profile.panelBottom, Shader.TileMode.CLAMP);
+            themedGearFill = new LinearGradient(13, 156, 13, 295,
+                    profile.panelTop, profile.panelBottom, Shader.TileMode.CLAMP);
+            paint.setTypeface(numberFont);
+            paint.setTextSize(profile.speedSize);
+            float widest = 0;
+            for (int digit = 0; digit < 10; digit++)
+                widest = Math.max(widest, paint.measureText(Integer.toString(digit)));
+            // Fixed center, size, and unit anchor regardless of how many digits are shown.
+            float halfSlot = Math.min(140, profile.speedX - profile.rpmX - 68);
+            themedSpeedSize = Math.min(profile.speedSize, profile.speedSize * (2 * halfSlot) / (3 * widest));
+        }
+        invalidate();
+    }
+
     void update(Double rpm, Double throttle, String speed, String gear, Double coolant,
                 String voltage, boolean adapterVoltage, Double intake,
                 Boolean mil, Boolean stand, Boolean reserve, int warningLamps, String trip, String clock,
@@ -102,14 +130,14 @@ final class DashboardView extends FrameLayout {
         this.trip = trip;
         this.tripNumber = tripNumber;
         this.clock = clock;
-        String description = "Velocit� " + speed + " km/h. Marcia " + gear
+        String description = "Velocità " + speed + " km/h. Marcia " + gear
                 + ". Giri motore " + rpmText() + ". Farfalla " + throttleText()
-                + ". Liquido " + degrees(coolant) + " �C. " + voltageLabel() + " " + voltage
-                + " volt. Aria aspirata " + degrees(intake) + " �C. "
+                + ". Liquido " + degrees(coolant) + " °C. " + voltageLabel() + " " + voltage
+                + " volt. Aria aspirata " + degrees(intake) + " °C. "
                 + (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE)
                         ? state("Spia motore", mil, "accesa", "spenta") + ". " : "")
                 + (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND)
-                        ? state("Cavalletto", stand, "gi�", "su") + ". " : "")
+                        ? state("Cavalletto", stand, "giù", "su") + ". " : "")
                 + (WarningLamps.enabled(warningLamps, WarningLamps.FUEL)
                         ? state("Riserva benzina", reserve, "attiva", "inattiva") + ". " : "")
                 + "Ore " + clock + ".";
@@ -150,11 +178,83 @@ final class DashboardView extends FrameLayout {
         canvas.save();
         canvas.translate((getWidth() - width * scaleX) / 2, (getHeight() - height * scaleY) / 2);
         canvas.scale(scaleX, scaleY);
-        box(canvas, 0, 0, width, height, 20, BACKGROUND);
-        header(canvas);
-        dial(canvas, scaleY);
+        if (themedTacho == null) {
+            box(canvas, 0, 0, width, height, 20, BACKGROUND);
+            header(canvas);
+            dial(canvas, scaleY);
+        } else {
+            box(canvas, 0, 0, width, height, 20, theme.background);
+            reliefHeader(canvas);
+            reliefDial(canvas);
+        }
         canvas.restore();
     }
+
+    private void reliefHeader(Canvas c) {
+        reliefPanel(c, 14, 13, 141, 70, themedHeaderFill, false);
+        reliefPanel(c, 150, 13, 277, 70, themedHeaderFill, false);
+        reliefPanel(c, 286, 13, 413, 70, themedHeaderFill, false);
+        reliefPanel(c, 422, 13, 549, 70, themedHeaderFill, false);
+        reliefPanel(c, 558, 13, 700, 70, themedHeaderFill, false);
+        reliefPanel(c, tripLeft(), tripTop(), tripRight(), tripTop() + 57, themedHeaderFill, false);
+        reliefTile(c, 24, "FARFALLA", throttleText(), "", theme.accent);
+        reliefTile(c, 160, "LIQUIDO", degrees(coolant), "°C", temperatureColour(coolant, false));
+        reliefTile(c, 296, adapterVoltage ? "TENS. ADATTATORE" : "BATTERIA", voltage, "V",
+                "-".equals(voltage) ? OFF : GREEN);
+        reliefTile(c, 432, "ARIA", degrees(intake), "°C", temperatureColour(intake, true));
+        reliefTile(c, 568, "ORA", clock, "", MUTED);
+        float edge = tripRight() - 10;
+        tripHold.draw(c, tripLeft(), tripTop(), tripRight(), tripTop() + 57, 10, theme.accent);
+        text(c, "TRIP " + tripNumber, edge, 33, 13, MUTED, labelFont, Paint.Align.RIGHT);
+        float unit = text(c, "km", edge, 59, 14, MUTED, unitFont, Paint.Align.RIGHT);
+        text(c, trip, edge - unit - 5, 59, 25, WHITE, numberFont, Paint.Align.RIGHT);
+    }
+
+    private void reliefTile(Canvas c, float x, String title, String value, String unit, int tone) {
+        text(c, title, x, 33, 13, MUTED, labelFont, Paint.Align.LEFT);
+        paint.setTypeface(numberFont);
+        paint.setTextSize(25);
+        float size = Math.min(25, 96 * 25 / Math.max(1, paint.measureText(value)));
+        float w = text(c, value, x, 59, size, WHITE, numberFont, Paint.Align.LEFT);
+        text(c, unit, x + w + 4, 59, 13, tone, unitFont, Paint.Align.LEFT);
+    }
+
+    private void reliefPanel(Canvas c, float x, float y, float right, float bottom,
+                             LinearGradient fill, boolean featured) {
+        box(c, x, y + 3, right, bottom + 5, 11, 0xff0a0c0e);
+        box(c, x, y, right, bottom, 11, featured ? 0xff75553e : 0xff4b545d);
+        paint.setColor(WHITE);
+        paint.setShader(fill);
+        c.drawRoundRect(x + 1, y + 1, right - 1, bottom - 1, 10, 10, paint);
+        paint.setShader(null);
+    }
+
+    private void reliefDial(Canvas c) {
+        long now = SystemClock.uptimeMillis();
+        themedTacho.draw(c, rpmBar.valueAt(now) / RPM_MAX, numberFont);
+        if (rpmBar.moving(now)) postInvalidateOnAnimation();
+        text(c, "GIRI / MIN", theme.rpmX, 209, 15, MUTED, labelFont, Paint.Align.CENTER);
+        text(c, rpmText(), theme.rpmX, 245, 35, WHITE, numberFont, Paint.Align.CENTER);
+        text(c, speed, theme.speedX, 284, themedSpeedSize, WHITE, numberFont, Paint.Align.CENTER);
+        text(c, "km/h", theme.speedX + 152, 272, 25, theme.accent, unitFont, Paint.Align.LEFT);
+
+        float gearLeft = theme.gearX - 57, gearRight = theme.gearX + 57;
+        reliefPanel(c, gearLeft, 155, gearRight, 293, themedGearFill, true);
+        drawGear(c, gearLeft, 155, gearRight, 293, theme.gearX, 259, theme.gearSize, now);
+        float lampX = theme.hook ? 154 : 24;
+        if (WarningLamps.enabled(warningLamps, WarningLamps.FUEL))
+            reliefLamp(c, fuelIcon, reserve, lampX);
+        if (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE))
+            reliefLamp(c, engineIcon, mil, lampX + 36);
+        if (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND))
+            reliefLamp(c, standIcon, stand, lampX + 72);
+    }
+
+    private void reliefLamp(Canvas c, Drawable icon, Boolean state, float x) {
+        box(c, x, 320, x + 31, 347, 6, theme.panelBottom);
+        drawIcon(c, icon, Boolean.TRUE.equals(state) ? YELLOW : OFF, x + 4, 324, 23, 18);
+    }
+
 
     private void header(Canvas canvas) {
         float throttleRight = landscape ? 192 : width - 14;
@@ -166,11 +266,11 @@ final class DashboardView extends FrameLayout {
         float first = landscape ? 215 : 22;
         float step = landscape ? 148 : 137;
         float readoutY = landscape ? 20 : 80;
-        readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "�C", first, readoutY);
+        readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "°C", first, readoutY);
         float voltageX = first + step;
         readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("-") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
         if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, labelFont, Paint.Align.LEFT);
-        readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "�C",
+        readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "°C",
                 first + 2 * step, readoutY);
 
         float top = tripTop();
@@ -344,7 +444,7 @@ final class DashboardView extends FrameLayout {
             drawGearText(canvas, gear, centre, baseline, size);
             return;
         }
-        float clipTop = top + 34, clipBottom = bottom - 4;
+        float clipTop = top + (themedTacho == null ? 34 : 6), clipBottom = bottom - 4;
         float offset = gearMotion.direction() * (clipBottom - clipTop);
         float progress = gearMotion.amount(now);
         canvas.save();
@@ -357,7 +457,7 @@ final class DashboardView extends FrameLayout {
 
     private void drawGearText(Canvas canvas, String label, float centre, float baseline, float size) {
         text(canvas, label, centre, baseline, size,
-                "N".equals(label) ? GREEN : ("-".equals(label) || "-".equals(label)) ? MUTED : AMBER,
+                "N".equals(label) ? GREEN : ("-".equals(label) || "-".equals(label)) ? MUTED : themedTacho == null ? AMBER : theme.gear,
                 numberFont, Paint.Align.CENTER);
     }
 

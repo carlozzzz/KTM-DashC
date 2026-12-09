@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a self-contained development APK using the public Android SDK."""
+"""Build a development or Global APK using the public Android SDK."""
 
 import argparse
 import os
@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "app"
 ORIGINAL_ID = "it.antoniogiudice.ktm690dash"
+GLOBAL_ID = ORIGINAL_ID + ".stock"
 ANDROID_NS = "http://schemas.android.com/apk/res/android"
 A = "{" + ANDROID_NS + "}"
 
@@ -54,6 +55,37 @@ def manifest(path, app_id):
     tree.write(path, encoding="utf-8", xml_declaration=True)
 
 
+def global_manifest(path):
+    ET.register_namespace("android", ANDROID_NS)
+    galaxy = ET.parse(APP / "AndroidManifest.xml").getroot()
+    root = ET.Element("manifest", {
+        "package": GLOBAL_ID,
+        A + "versionCode": galaxy.get(A + "versionCode"),
+        A + "versionName": galaxy.get(A + "versionName") + "-global",
+    })
+    root.append(galaxy.find("uses-sdk"))
+    ET.SubElement(root, "uses-feature", {A + "name": "android.hardware.bluetooth", A + "required": "false"})
+    ET.SubElement(root, "uses-permission", {A + "name": "android.permission.BLUETOOTH_CONNECT"})
+    # Visibility only for user-launchable apps used by dashboard shortcuts.
+    query = ET.SubElement(ET.SubElement(root, "queries"), "intent")
+    ET.SubElement(query, "action", {A + "name": "android.intent.action.MAIN"})
+    ET.SubElement(query, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    app = ET.SubElement(root, "application", {
+        A + "allowBackup": "false", A + "label": "KTM DashOS Global",
+        A + "icon": "@drawable/launcher", A + "theme": "@style/DashboardTheme",
+    })
+    activity = ET.SubElement(app, "activity", {
+        A + "name": ORIGINAL_ID + ".MainActivity", A + "exported": "true",
+        A + "launchMode": "singleTask", A + "screenOrientation": "sensorLandscape",
+        A + "configChanges": "orientation|screenSize|keyboardHidden",
+    })
+    launch = ET.SubElement(activity, "intent-filter")
+    ET.SubElement(launch, "action", {A + "name": "android.intent.action.MAIN"})
+    ET.SubElement(launch, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    ET.ElementTree(root).write(path, encoding="utf-8", xml_declaration=True)
+    return root.get(A + "versionName")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     default_sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
@@ -61,10 +93,21 @@ def main():
     parser.add_argument("--platform", default="android-35")
     parser.add_argument("--build-tools", default="35.0.0")
     parser.add_argument("--app-id", default=ORIGINAL_ID + ".dev")
+    parser.add_argument("--global", dest="global_build", action="store_true",
+                        help="Build the standard Android app without Galaxy-only integrations.")
+    parser.add_argument("--key-store", type=Path, help="Global release signing keystore.")
+    parser.add_argument("--key-alias", default="dashos-stock")
+    parser.add_argument("--key-password-env", default="DASHOS_STOCK_SIGN_PASS",
+                        help="Environment variable containing the Global signing password.")
     parser.add_argument("--test-only", action="store_true", help="Run tests without signing or assembling an APK.")
     args = parser.parse_args()
-    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", args.app_id) or args.app_id == ORIGINAL_ID:
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+", args.app_id) or args.app_id in {ORIGINAL_ID, GLOBAL_ID}:
         parser.error("--app-id needs a valid and different application ID; the release ID is reserved.")
+    if args.global_build and not args.test_only:
+        if not args.key_store or not args.key_store.expanduser().is_file():
+            parser.error("--global requires an existing --key-store so updates retain the same signing identity.")
+        if not os.environ.get(args.key_password_env):
+            parser.error("Set the signing password environment variable before building Global.")
     if not args.sdk:
         parser.error("Pass --sdk or set ANDROID_HOME to the Android SDK directory.")
     sdk = args.sdk.expanduser().resolve()
@@ -83,7 +126,10 @@ def main():
         for directory in (classes, generated, test_classes, dex):
             directory.mkdir()
         m, res, raw, aligned = (work / name for name in ("AndroidManifest.xml", "res.zip", "unsigned.apk", "aligned.apk"))
-        manifest(m, args.app_id)
+        if args.global_build:
+            version = global_manifest(m)
+        else:
+            manifest(m, args.app_id)
         run([aapt2, "compile", "--dir", APP / "res", "-o", res])
         run([aapt2, "link", "-I", android, "--manifest", m, "--custom-package", ORIGINAL_ID,
              "--java", generated, "-o", raw, res])
@@ -114,17 +160,21 @@ def main():
         out.mkdir(exist_ok=True)
         key = out / "dev-signing.p12"
         # This is an ordinary local debug key, not the platform or release key.
-        if not key.exists():
+        if not args.global_build and not key.exists():
             run([jdk("keytool"), "-genkeypair", "-storetype", "PKCS12", "-keystore", key,
                  "-storepass", "android", "-keypass", "android", "-alias", "dashos-dev",
                  "-dname", "CN=DashOS Local Debug", "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000"])
-        signed = work / "KTM-DashOS-dev.apk"
-        run([apksigner, "sign", "--ks", key, "--ks-key-alias", "dashos-dev",
-             "--ks-pass", "pass:android", "--v4-signing-enabled", "false", "--out", signed, aligned])
+        signed = work / ("KTMDashOS-" + version + ".apk" if args.global_build else "KTM-DashOS-dev.apk")
+        if args.global_build:
+            key, alias, password = args.key_store.expanduser().resolve(), args.key_alias, "env:" + args.key_password_env
+        else:
+            alias, password = "dashos-dev", "pass:android"
+        run([apksigner, "sign", "--ks", key, "--ks-key-alias", alias,
+             "--ks-pass", password, "--v4-signing-enabled", "false", "--out", signed, aligned])
         run([apksigner, "verify", "--verbose", signed])
         final = out / signed.name
         shutil.copyfile(signed, final)
-        print(f"Development APK: {final}")
+        print(f"{'Global' if args.global_build else 'Development'} APK: {final}")
 
 
 if __name__ == "__main__":
