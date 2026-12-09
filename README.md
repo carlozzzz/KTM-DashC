@@ -1,4 +1,4 @@
-# KTM DashOS 🏍️
+# KTM DashOS ???
 
 ### Android Motorcycle Dashboard & OBD2 Launcher
 
@@ -8,7 +8,7 @@ Originally developed for a **2020 KTM 690 Enduro R**, the application combines r
 
 The goal is to create a practical, customizable alternative to conventional motorcycle dashboards using existing Android hardware.
 
-> **Project status:** Active development — personal project.
+> **Project status:** Active development - personal project.
 
 ## Screenshots
 
@@ -28,7 +28,7 @@ The goal is to create a practical, customizable alternative to conventional moto
 
 ## Features
 
-### 🏍️ Digital Dashboard
+### ??? Digital Dashboard
 
 A fullscreen, landscape-oriented interface optimized for motorcycle use.
 
@@ -43,7 +43,7 @@ A fullscreen, landscape-oriented interface optimized for motorcycle use.
 - KTM-inspired orange and black interface
 - Some telemetry parameters depend on the motorcycle ECU and the availability of compatible OBD data.
 
-### 📡 Bluetooth OBD2 Integration
+### ?? Bluetooth OBD2 Integration
 
 KTM DashOS is designed to communicate with a compatible Bluetooth OBD2 adapter to retrieve motorcycle telemetry.
 
@@ -56,7 +56,7 @@ The application includes:
 
 **Compatibility note:** Standard OBD2 does not guarantee access to every motorcycle parameter. Manufacturer-specific information may require additional protocol support.
 
-### 📊 Trip Computer & Statistics
+### ?? Trip Computer & Statistics
 
 Two independent trip counters:
 
@@ -72,7 +72,7 @@ The statistics interface provides information for the latest ride and cumulative
 - Distance traveled
 - Ride duration
 
-### 🧭 Android Launcher & Navigation
+### ?? Android Launcher & Navigation
 
 KTM DashOS also functions as a motorcycle-oriented Android launcher.
 
@@ -87,7 +87,7 @@ Features include:
 
 The interface is intended to minimize unnecessary interactions while riding.
 
-### 🔋 Power Management
+### ?? Power Management
 
 The project includes integration with a dedicated power-management companion component for supported Android configurations.
 
@@ -152,7 +152,7 @@ The dashboard should not be assumed to provide these values unless the correspon
 
 ## Build from source
 
-See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source is based on app version 0.4.32. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
+See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source is based on app version 0.4.34. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
 
 ## Project Scope
 
@@ -199,4 +199,4 @@ The app source code is released under the [MIT License](LICENSE).
 
 ---
 
-**KTM DashOS — Built for the ride.** 🏍️
+**KTM DashOS - Built for the ride.** ???

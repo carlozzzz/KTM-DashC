@@ -1,6 +1,6 @@
 # Build KTM DashOS from source
 
-This checkout contains the Android app only. It tracks the application code of **0.4.32**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
+This checkout contains the Android app only. It tracks the application code of **0.4.34**; the portable build creates a separate **KTM DashOS Dev** APK, not a byte-for-byte reproduction of the official platform-signed APK.
 
 ## Requirements
 
@@ -43,7 +43,7 @@ adb install -r build/KTM-DashOS-dev.apk
 ## Forking and device limitations
 
 - The default development application ID is `it.antoniogiudice.ktm690dash.dev`, so it can coexist with the official app. Use `--app-id com.example.dashos` to give your fork its own Android identity. The Java namespace remains unchanged.
-- Demo mode can be used without a motorcycle. On a test device, hold the OBD button and select **Modalità demo**. Live telemetry requires a compatible Bluetooth Classic OBD adapter and ECU; it is not guaranteed on arbitrary motorcycles.
+- Demo mode can be used without a motorcycle. On a test device, hold the OBD button and select **Modalit� demo**. Live telemetry requires a compatible Bluetooth Classic OBD adapter and ECU; it is not guaranteed on arbitrary motorcycles.
 - Features requiring privileged Android permissions or a modified ROM (for example deep standby integration, Bixby remapping, or system-level boot and power actions) are not guaranteed on stock Android. Building and installing the development APK does not grant those privileges.
 - The development APK cannot replace the platform-signed official APK. The build intentionally blocks the official in-app update channel for development packages; rebuild and install your own updates. Official APKs from the [release page](https://github.com/giudiceanto/KTM-Dash/releases) remain separate.
 - Keep the original motorcycle instrumentation. Test configuration and installation while stationary.

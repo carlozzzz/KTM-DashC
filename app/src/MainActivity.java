@@ -132,6 +132,12 @@ public final class MainActivity extends Activity {
             }
             if (!started) {
                 if (!PowerMonitor.hasExternalPower(context)) finishRide(false);
+                // The socket may still be active while another app is visible.
+                if (dedicatedHome && !isStockBuild()) {
+                    dedicatedHome = PowerMonitor.isDefaultHome(context);
+                    updatePower();
+                    if (!dedicatedHome && current != null) stopSession(true);
+                }
                 syncReturnButton();
                 return;
             }
@@ -240,8 +246,10 @@ public final class MainActivity extends Activity {
         if (lampDialog != null) lampDialog.dismiss();
         started = false;
         ui.removeCallbacks(refresh);
-        ui.removeCallbacks(retry);
-        if (current != null) stopSession(standby.sleeping());
+        if (!keepObdInBackground()) {
+            ui.removeCallbacks(retry);
+            if (current != null) stopSession(standby.sleeping());
+        }
         for (TripMeter trip : demoTrips) trip.pause();
         syncReturnButton();
         super.onStop();
@@ -397,7 +405,7 @@ public final class MainActivity extends Activity {
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             shortcutActive = false;
             appShortcuts.refresh();
-            showMessage("Questa app non � disponibile.");
+            showMessage("Questa app non ? disponibile.");
         }
     }
 
@@ -460,7 +468,8 @@ public final class MainActivity extends Activity {
         entries.put("Ripristina dashboard", this::restoreImmersive);
         entries.put("Backup statistiche", this::showStatsBackup);
         entries.put("Spie", this::showWarningLamps);
-        entries.put(demo ? "Esci dalla demo" : "Modalit� demo", this::toggleDemo);
+        if (!stock) entries.put("Schermo sotto carica", this::showScreenWhilePowered);
+        entries.put(demo ? "Esci dalla demo" : "Modalit? demo", this::toggleDemo);
         if (!stock) entries.put("Cerca aggiornamenti", () -> {
             if (dashUpdates == null) dashUpdates = new DashUpdates(this);
             dashUpdates.check();
@@ -477,6 +486,26 @@ public final class MainActivity extends Activity {
         maintenanceMenu.show();
     }
 
+    private void showScreenWhilePowered() {
+        android.widget.LinearLayout view = new android.widget.LinearLayout(this);
+        view.setOrientation(android.widget.LinearLayout.VERTICAL);
+        view.setPadding(dp(24), dp(6), dp(24), dp(12));
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText("Non attenuare lo schermo sotto carica");
+        toggle.setMinHeight(dp(48));
+        toggle.setChecked(PowerMonitor.screenWhilePowered(this));
+        toggle.setOnCheckedChangeListener((button, checked) ->
+                PowerMonitor.setScreenWhilePowered(this, checked));
+        view.addView(toggle);
+        TextView note = new TextView(this);
+        note.setTextSize(13);
+        note.setText("Funziona in tutte le app mentre DashOS � il launcher e il telefono � alimentato. "
+                + "Non forza la luminosit� al massimo. Senza alimentazione torna a valere il timeout di Android.");
+        view.addView(note);
+        new AlertDialog.Builder(this).setTitle("Schermo sotto carica").setView(view)
+                .setPositiveButton("Chiudi", null).show();
+    }
+
     private void showWarningLamps() {
         android.widget.LinearLayout content = new android.widget.LinearLayout(this);
         content.setOrientation(android.widget.LinearLayout.VERTICAL);
@@ -488,8 +517,8 @@ public final class MainActivity extends Activity {
         note.setTextSize(13);
         note.setPadding(0, dp(10), 0, 0);
         note.setText("Alcune spie, soprattutto quella del cavalletto, possono rallentare "
-                + "l'aggiornamento di marcia, giri e velocit�. Le impostazioni non influiscono "
-                + "sulle spie originali della moto. La lettura della riserva sulla KTM � ancora da verificare.");
+                + "l'aggiornamento di marcia, giri e velocit?. Le impostazioni non influiscono "
+                + "sulle spie originali della moto. La lettura della riserva sulla KTM ? ancora da verificare.");
         content.addView(note);
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(content);
@@ -523,14 +552,14 @@ public final class MainActivity extends Activity {
             }
         }
         String message = enabled
-                ? "Il servizio Bixby � abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
-                : "Il servizio Bixby � disabilitato. Nelle impostazioni di accessibilit�, abilita �DashOS � Tasto Bixby�.";
+                ? "Il servizio Bixby ? abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
+                : "Il servizio Bixby ? disabilitato. Nelle impostazioni di accessibilit?, abilita ?DashOS ? Tasto Bixby?.";
         new AlertDialog.Builder(this).setTitle("Tasto Bixby").setMessage(message)
-                .setPositiveButton("Accessibilit�", (d, w) -> {
+                .setPositiveButton("Accessibilit?", (d, w) -> {
                     try {
                         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (ActivityNotFoundException unavailable) {
-                        showMessage("Impostazioni di accessibilit� non disponibili.");
+                        showMessage("Impostazioni di accessibilit? non disponibili.");
                     }
                 })
                 .setNegativeButton("Chiudi", null).show();
@@ -560,7 +589,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(intent, save ? EXPORT_STATS : IMPORT_STATS);
         } catch (ActivityNotFoundException error) {
-            backupResult("Il selettore di file non � disponibile.");
+            backupResult("Il selettore di file non ? disponibile.");
         }
     }
 
@@ -602,7 +631,7 @@ public final class MainActivity extends Activity {
     private void confirmStatsRestore(StatsBackup backup) {
         if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this).setTitle("Ripristina statistiche?")
-                .setMessage("Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico gi� presenti."
+                .setMessage("Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico gi? presenti."
                         + "\n\nTrip 1: " + decimal(backup.trip1) + " km"
                         + "\nTrip 2: " + decimal(backup.trip2) + " km"
                         + "\nTotale storico: " + decimal(backup.total.kilometres) + " km")
@@ -747,15 +776,15 @@ public final class MainActivity extends Activity {
         if (lampDialog == null) return;
         boolean fresh = lampFrame != null && current != null
                 && SystemClock.elapsedRealtime() - lampAt <= 3000;
-        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 � cambia");
+        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 ? cambia");
         String state = fresh ? "Messaggi ricevuti: " + lampCount
                 : "Nessun dato CAN recente. Attendi con l'OBD collegato.";
         if (!obdTrace.active()) state += "\nRegistro interrotto.";
-        lampStatus.setText("Solo da fermo. Nessuna spia � ancora associata a un comando.\n" + state);
+        lampStatus.setText("Solo da fermo. Nessuna spia ? ancora associata a un comando.\n" + state);
         lampRaw.setText(fresh ? lampFrame.raw() : "CAN 129: -");
         for (int i = 0; i < lampCells.length; i++) {
             boolean on = fresh && lampFrame.on(lampByte, i);
-            String label = lampByte == 0 && i == 3 ? "Spia 4 � Frizione" : "Spia " + (lampByte * 8 + i + 1);
+            String label = lampByte == 0 && i == 3 ? "Spia 4 ? Frizione" : "Spia " + (lampByte * 8 + i + 1);
             lampCells[i].setText(label + "\n" + (!fresh ? "-" : on ? "ON" : "OFF"));
             lampCells[i].setTextColor(on ? ORANGE : GRAY);
         }
@@ -789,8 +818,8 @@ public final class MainActivity extends Activity {
         table.setPadding(dp(18), dp(6), dp(18), 0);
         for (int col = 0; col < 3; col++) table.setColumnStretchable(col, true);
         addStatsRow(table, "Dato", "Ultimo viaggio", "Totale storico", true);
-        addStatsRow(table, "Velocit� max", speedStat(last, true), speedStat(total, true), false);
-        addStatsRow(table, "Velocit� media", speedStat(last, false), speedStat(total, false), false);
+        addStatsRow(table, "Velocit? max", speedStat(last, true), speedStat(total, true), false);
+        addStatsRow(table, "Velocit? media", speedStat(last, false), speedStat(total, false), false);
         addStatsRow(table, "Distanza", distanceStat(last), distanceStat(total), false);
         addStatsRow(table, "Durata", durationStat(last), durationStat(total), false);
         TextView note = text(demo ? "Dati simulati"
@@ -871,7 +900,7 @@ public final class MainActivity extends Activity {
                                     shutdown::setTimerMinutes);
                             break;
                         case 8:
-                            editShutdownValue("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se � in Deep Standby, con schermo spento e senza alimentazione.",
+                            editShutdownValue("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se ? in Deep Standby, con schermo spento e senza alimentazione.",
                                     shutdown.lowBatteryPercent(), ShutdownSettings.MIN_PERCENT, ShutdownSettings.MAX_PERCENT,
                                     shutdown::setLowBatteryPercent);
                             break;
@@ -914,7 +943,7 @@ public final class MainActivity extends Activity {
         } else {
             new AlertDialog.Builder(this).setTitle("Arresta le app in standby")
                     .setMessage("Lo standby chiude le app installate dall'utente, inclusa la navigazione. "
-                            + "Android annulla le attivit� pianificate delle app arrestate. "
+                            + "Android annulla le attivit? pianificate delle app arrestate. "
                             + "Dopo il risveglio, riapri le app che ti servono.")
                     .setNegativeButton("Annulla", null)
                     .setPositiveButton("Attiva", (dialog, button) -> standby.setStopAppsEnabled(true))
@@ -951,7 +980,7 @@ public final class MainActivity extends Activity {
         if (!standby.lastIssue().isEmpty()) message += "\n" + standby.lastIssue();
         if (!standby.lastAppStop().isEmpty()) message += "\n" + standby.lastAppStop();
         if (!WiredRadios.canChangeAirplane(this)) {
-            message += "\nModalit� aereo automatica indisponibile su questa ROM.";
+            message += "\nModalit? aereo automatica indisponibile su questa ROM.";
         }
         showMessage(message);
     }
@@ -963,7 +992,7 @@ public final class MainActivity extends Activity {
     private void configureStandby() {
         String setup = standby.unavailable();
         if (setup == null) {
-            showMessage("KTM Deep Standby � pronto.");
+            showMessage("KTM Deep Standby ? pronto.");
         } else if (setup.equals("Autorizza lo spegnimento del display.")) {
             startActivityForResult(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, standby.adminComponent())
@@ -1028,8 +1057,12 @@ public final class MainActivity extends Activity {
         return manager == null ? null : manager.getAdapter();
     }
 
+    private boolean keepObdInBackground() {
+        return RidePowerPolicy.keepObdInBackground(dedicatedHome && !isStockBuild(), powered, inStandby);
+    }
+
     private void connectSavedAdapter() {
-        if (!started || !dedicatedHome || !powered || inStandby || !autoConnect || current != null
+        if ((!started && !keepObdInBackground()) || !dedicatedHome || !powered || inStandby || !autoConnect || current != null
                 || demo || !hasBluetoothPermission()) return;
         String address = getPreferences(MODE_PRIVATE).getString(ADAPTER, null);
         if (address == null) return;
@@ -1047,7 +1080,7 @@ public final class MainActivity extends Activity {
 
     private void scheduleRetry() {
         ui.removeCallbacks(retry);
-        if (started && dedicatedHome && powered && !inStandby && autoConnect) {
+        if ((started || keepObdInBackground()) && dedicatedHome && powered && !inStandby && autoConnect) {
             ui.postDelayed(retry, RETRY_DELAY);
         }
     }
@@ -1079,7 +1112,7 @@ public final class MainActivity extends Activity {
         }
         devices.sort(Comparator.comparing(MainActivity::deviceName, String.CASE_INSENSITIVE_ORDER));
         String[] choices = devices.stream()
-                .map(device -> deviceName(device) + " � " + device.getAddress())
+                .map(device -> deviceName(device) + " ? " + device.getAddress())
                 .toArray(String[]::new);
         new AlertDialog.Builder(this)
                 .setTitle("Adattatore OBD associato")
@@ -1189,8 +1222,8 @@ public final class MainActivity extends Activity {
                                     || metric == Metric.SIDESTAND && !WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND)) return;
                             readings.put(metric, new Reading(value, source, timestamp));
                             if (metric == Metric.SPEED) recordSpeed(Connection.this, value, timestamp);
-                            if (metric == Metric.RPM || metric == Metric.SPEED
-                                    || metric == Metric.MIL || metric == Metric.SIDESTAND) render();
+                            if (started && (metric == Metric.RPM || metric == Metric.SPEED
+                                    || metric == Metric.MIL || metric == Metric.SIDESTAND)) render();
                         });
                     }
 
@@ -1254,7 +1287,7 @@ public final class MainActivity extends Activity {
             demo = true;
             for (TripMeter trip : demoTrips) trip.reset();
             demoStart = SystemClock.elapsedRealtime();
-            message = "Demo � dati simulati";
+            message = "Demo ? dati simulati";
             simulate();
         } else connectSavedAdapter();
         render();

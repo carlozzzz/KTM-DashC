@@ -29,11 +29,14 @@ public final class PowerMonitor extends Service {
     static final String STANDBY_CHANGED = "it.antoniogiudice.ktm690dash.STANDBY_CHANGED";
     private static final String TAG = "DashOSPower";
     private static final String CHANNEL = "dashos-power";
+    private static final String SCREEN_PREFS = "screen_power";
+    private static final String KEEP_BRIGHT = "keep_bright";
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean powered;
     private DeepStandby standby;
     private AutoShutdown autoShutdown;
     private WiredRadios radios;
+    private PowerManager.WakeLock screenHold;
     private String unplugSample;
     private String screenOffSample;
     private long lastAttach;
@@ -54,6 +57,7 @@ public final class PowerMonitor extends Service {
         @Override public void onReceive(Context context, Intent intent) {
             String action = intent.getAction();
             if (Intent.ACTION_SCREEN_OFF.equals(action)) {
+                releaseScreenHold();
                 standby.screenOff();
                 autoShutdown.update(false);
                 if (!hasExternalPower(context)) {
@@ -66,6 +70,7 @@ public final class PowerMonitor extends Service {
                 Log.i(DeepStandby.TAG, "screen_on t=" + SystemClock.elapsedRealtime()
                         + " wired=" + hasExternalPower(context));
                 standby.screenOn();
+                updateScreenHold();
                 return;
             }
             int plug = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1);
@@ -74,6 +79,7 @@ public final class PowerMonitor extends Service {
             boolean connected = isWired(plug);
             if (connected == powered) return;
             powered = connected;
+            updateScreenHold();
             Log.i(TAG, connected ? "External power restored" : "External power lost");
             if (!isDefaultHome(context)) {
                 stopSelf();
@@ -149,6 +155,41 @@ public final class PowerMonitor extends Service {
         return plug >= 0 && (plug & (BatteryManager.BATTERY_PLUGGED_AC | BatteryManager.BATTERY_PLUGGED_USB)) != 0;
     }
 
+    static boolean screenWhilePowered(Context context) {
+        return context.createDeviceProtectedStorageContext()
+                .getSharedPreferences(SCREEN_PREFS, MODE_PRIVATE).getBoolean(KEEP_BRIGHT, false);
+    }
+
+    static void setScreenWhilePowered(Context context, boolean enabled) {
+        context.createDeviceProtectedStorageContext().getSharedPreferences(SCREEN_PREFS, MODE_PRIVATE)
+                .edit().putBoolean(KEEP_BRIGHT, enabled).apply();
+        ensureRunning(context);
+    }
+
+    @SuppressWarnings("deprecation")  // Device-wide screen policy, not an Activity window flag.
+    private void updateScreenHold() {
+        PowerManager manager = getSystemService(PowerManager.class);
+        if (!RidePowerPolicy.keepScreenBright(screenWhilePowered(this), isDefaultHome(this),
+                powered, manager.isInteractive())) {
+            releaseScreenHold();
+            return;
+        }
+        try {
+            if (screenHold == null) {
+                screenHold = manager.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK,
+                        getPackageName() + ":powered-screen");
+                screenHold.setReferenceCounted(false);
+            }
+            if (!screenHold.isHeld()) screenHold.acquire();
+        } catch (SecurityException unavailable) {
+            Log.w(TAG, "Schermo sotto carica non disponibile", unavailable);
+        }
+    }
+
+    private void releaseScreenHold() {
+        if (screenHold != null && screenHold.isHeld()) screenHold.release();
+    }
+
     static void ensureRunning(Context context) {
         if (isDefaultHome(context)) {
             try {
@@ -174,11 +215,12 @@ public final class PowerMonitor extends Service {
         startForeground(1, new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_charging)
                 .setContentTitle("KTM DashOS")
-                .setContentText("Riattivazione della dashboard al ritorno dell’alimentazione")
+                .setContentText("Riattivazione della dashboard al ritorno dell'alimentazione")
                 .setContentIntent(open)
                 .setOngoing(true)
                 .build());
         powered = hasExternalPower(this);
+        updateScreenHold();
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
         filter.addAction(Intent.ACTION_SCREEN_ON);
         filter.addAction(Intent.ACTION_SCREEN_OFF);
@@ -202,6 +244,7 @@ public final class PowerMonitor extends Service {
     }
 
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
+        updateScreenHold();
         if (isDefaultHome(this)) {
             standby.arm();
             return START_STICKY;
@@ -237,6 +280,7 @@ public final class PowerMonitor extends Service {
     }
 
     @Override public void onDestroy() {
+        releaseScreenHold();
         handler.removeCallbacks(verifyRadios);
         unregisterReceiver(powerEvents);
         unregisterReceiver(bluetoothEvents);
