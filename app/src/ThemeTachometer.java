@@ -5,6 +5,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PathMeasure;
+import android.graphics.RectF;
 import android.graphics.Typeface;
 
 /** Along-path segments cached for the background and complete fills; only the tip is rebuilt per frame. */
@@ -26,10 +27,18 @@ final class ThemeTachometer {
         Path center = new Path();
         if (theme.hook) {
             center.moveTo(132, 306);
-            center.lineTo(91, 278);
-            center.quadTo(80, 271, 83, 261);
-            center.lineTo(83 + theme.lean, 189);
-            center.cubicTo(98 + theme.lean, 153, 135, 120, 179, 120);
+            // The old tight, discontinuous bend folded the offset edges over
+            // each other. Use one tangent arc with clearance for the full rim.
+            TachoElbow elbow = new TachoElbow(132, 306, 81, 272, 83 + theme.lean, 189);
+            center.lineTo((float) elbow.inX, (float) elbow.inY);
+            float r = (float) TachoElbow.RADIUS;
+            float x = (float) elbow.cx, y = (float) elbow.cy;
+            center.arcTo(new RectF(x - r, y - r, x + r, y + r),
+                    (float) elbow.startDegrees, (float) elbow.sweepDegrees, false);
+            float top = 83 + theme.lean;
+            center.lineTo(top, 189);
+            // Match the preceding line's tangent before transitioning to horizontal.
+            center.cubicTo(top + (top - 81) * (32f / 83f), 157, 133, 120, 179, 120);
             center.lineTo(739, 120);
         } else {
             center.moveTo(34, 120); center.lineTo(827, 120);
@@ -42,8 +51,8 @@ final class ThemeTachometer {
         track = theme.track;
         rim = new Path();
         recess = new Path();
-        fillPath(rim, 0, length, half + 6, -half - 6, 112);
-        fillPath(recess, 1, length - 1, half + 4, -half - 4, 112);
+        fillPath(rim, 0, length, half + 6, -half - 6, 256);
+        fillPath(recess, 1, length - 1, half + 4, -half - 4, 256);
         segmentsBase = new Path[segments];
         segmentsFace = new Path[segments];
         segmentHighlight = new Path[segments];

@@ -66,10 +66,13 @@ def global_manifest(path):
     root.append(galaxy.find("uses-sdk"))
     ET.SubElement(root, "uses-feature", {A + "name": "android.hardware.bluetooth", A + "required": "false"})
     ET.SubElement(root, "uses-permission", {A + "name": "android.permission.BLUETOOTH_CONNECT"})
-    # Visibility only for user-launchable apps used by dashboard shortcuts.
-    query = ET.SubElement(ET.SubElement(root, "queries"), "intent")
+    # Shortcut discovery: launchable apps and the Android Settings activity.
+    queries = ET.SubElement(root, "queries")
+    query = ET.SubElement(queries, "intent")
     ET.SubElement(query, "action", {A + "name": "android.intent.action.MAIN"})
     ET.SubElement(query, "category", {A + "name": "android.intent.category.LAUNCHER"})
+    settings = ET.SubElement(queries, "intent")
+    ET.SubElement(settings, "action", {A + "name": "android.settings.SETTINGS"})
     app = ET.SubElement(root, "application", {
         A + "allowBackup": "false", A + "label": "KTM DashOS Global",
         A + "icon": "@drawable/launcher", A + "theme": "@style/DashboardTheme",

@@ -91,6 +91,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private ImageButton connect;
     private DashboardView dashboard;
+    private RetroTripGesture retroTripGesture;
     private AppShortcuts appShortcuts;
     private DashboardReturnButton returnButton;
     private boolean shortcutActive;
@@ -211,7 +212,18 @@ public final class MainActivity extends Activity {
         if (next != null && Settings.canDrawOverlays(this)) launchShortcut(next);
     }
 
+    private void cancelRetroTrip() {
+        if (retroTripGesture != null) retroTripGesture.cancel();
+        if (dashboard != null) dashboard.clearRetroTripReset();
+    }
+
+    @Override public void onPause() {
+        cancelRetroTrip();
+        super.onPause();
+    }
+
     @Override public void onWindowFocusChanged(boolean focused) {
+        if (!focused) cancelRetroTrip();
         super.onWindowFocusChanged(focused);
         if (focused) {
             applyImmersiveMode();
@@ -242,6 +254,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onStop() {
+        cancelRetroTrip();
         if (lampDialog != null) lampDialog.dismiss();
         started = false;
         ui.removeCallbacks(refresh);
@@ -255,6 +268,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onDestroy() {
+        cancelRetroTrip();
         obdTrace.stop();
         unregisterReceiver(powerChanges);
         returnButton.hide();
@@ -275,6 +289,7 @@ public final class MainActivity extends Activity {
         else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         if (Build.VERSION.SDK_INT >= 27) setTurnScreenOn(dedicatedHome && powered);
         if (inStandby) {
+            cancelRetroTrip();
             ui.removeCallbacks(refresh);
             ui.removeCallbacks(retry);
             stopSession(true);
@@ -317,6 +332,7 @@ public final class MainActivity extends Activity {
     }
 
     private void buildDashboard() {
+        cancelRetroTrip();
         boolean landscape = getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_LANDSCAPE;
         LinearLayout page = column();
@@ -339,7 +355,16 @@ public final class MainActivity extends Activity {
         setContentView(page);
 
         dashboard = new DashboardView(this, landscape, this::switchTrip, this::resetTrip);
-        ThemeStore.load(this,dashboard);
+        final DashboardView builtDashboard = dashboard;
+        retroTripGesture = new RetroTripGesture(
+                () -> dashboard == builtDashboard && started && !inStandby
+                        && builtDashboard.retroTripActive(),
+                () -> {
+                    builtDashboard.flashRetroTripReset();
+                    resetTrip();
+                });
+        builtDashboard.setRetroTripListener(retroTripGesture);
+        ThemeStore.load(this, dashboard);
         page.addView(dashboard, new LinearLayout.LayoutParams(-1, 0, 1));
 
         status = text(message, 13, MUTED, true);
@@ -369,6 +394,13 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams toolbarParams = new LinearLayout.LayoutParams(-1, controlSize);
         toolbarParams.topMargin = dp(3);
         page.addView(actions, toolbarParams);
+        builtDashboard.setOnRetroChanged(retro -> {
+            if (retroTripGesture != null) retroTripGesture.cancel();
+            obdControl.setRetro7(retro);
+            appShortcuts.setRetro7(retro);
+            connect.setTag(null);
+            render();
+        });
         render();
     }
 
@@ -439,6 +471,7 @@ public final class MainActivity extends Activity {
     }
 
     private void switchTrip() {
+        cancelRetroTrip();
         selectedTrip = 1 - selectedTrip;
         getPreferences(MODE_PRIVATE).edit().putInt("selected_trip", selectedTrip).apply();
         render();
@@ -1464,8 +1497,11 @@ public final class MainActivity extends Activity {
         }
         if (!Boolean.valueOf(obdConnected).equals(connect.getTag())) {
             connect.setTag(obdConnected);
-            connect.setColorFilter(obdConnected ? BLACK : PEARL);
-            connect.setBackground(actionBackground(obdConnected ? ORANGE : GRAY));
+            ((ObdHoldButton) connect).setConnected(obdConnected);
+            if (!dashboard.retroTripActive()) {
+                connect.setColorFilter(obdConnected ? BLACK : PEARL);
+                connect.setBackground(actionBackground(obdConnected ? ORANGE : GRAY));
+            }
         }
         long now = SystemClock.elapsedRealtime();
         Double voltage = freshValue(Metric.VOLTAGE, now);
@@ -1476,13 +1512,14 @@ public final class MainActivity extends Activity {
         int demoPhase = demo ? (int) (((now - demoStart) / 8000) % 4) : 0;
         String time = android.text.format.DateFormat.getTimeFormat(this)
                 .format(new java.util.Date());
+        double tripKm = (demo ? demoTrips : rideTrips)[selectedTrip].kilometres();
         dashboard.update(rpm, freshValue(Metric.THROTTLE, now),
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
                 demo ? Boolean.valueOf(demoPhase == 3) : Telemetry.engineLamp(obdConnected, rpm, mil),
                 demo ? Boolean.valueOf(demoPhase == 2) : stand == null ? null : Boolean.valueOf(stand > 0),
                 demo ? Boolean.valueOf(demoPhase == 3) : null, warningLamps,
-                decimal((demo ? demoTrips : rideTrips)[selectedTrip].kilometres()),
+                decimal(tripKm), tripKm == 0d,
                 time, selectedTrip + 1);
     }
 

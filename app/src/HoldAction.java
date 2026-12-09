@@ -33,7 +33,7 @@ final class HoldAction implements View.OnTouchListener {
                 armed = true;
                 view.setPressed(true);
                 effect.start();
-                view.postDelayed(trigger, HoldVisualState.HOLD_MS);
+                view.postDelayed(trigger, effect.holdMillis());
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (event.getX() < 0 || event.getX() >= view.getWidth()

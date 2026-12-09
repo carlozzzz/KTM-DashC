@@ -21,7 +21,7 @@ import java.util.List;
 
 final class ThemeStore {
     private static final String PREFS = "dash_themes", IMPORTS = "imports", SELECTED = "selected";
-    private static final String CLASSIC = "classic", RELIEF = "relief";
+    private static final String CLASSIC = "classic", RELIEF = "relief", RETRO = "retro7";
     private static final int REQUEST_IMPORT_THEME = 6830, MAX_THEMES = 8;
 
     private static SharedPreferences prefs(Context context) {
@@ -53,6 +53,7 @@ final class ThemeStore {
     static void load(Activity activity, DashboardView view) {
         String id = prefs(activity).getString(SELECTED, CLASSIC);
         if (RELIEF.equals(id)) { view.setThemeProfile(ThemeProfile.RELIEF); return; }
+        if (RETRO.equals(id)) { view.setThemeProfile(ThemeProfile.RETRO7); return; }
         if (!CLASSIC.equals(id)) for (Entry entry : read(activity)) {
             if (entry.id().equals(id)) { view.setThemeProfile(entry.profile); return; }
         }
@@ -62,16 +63,18 @@ final class ThemeStore {
     static void show(Activity activity, DashboardView view) {
         List<Entry> saved = read(activity);
         List<String> options = new ArrayList<>();
-        options.add("Classico"); options.add("Rilievo 3D");
+        options.add("Classico"); options.add("Rilievo 3D"); options.add("Retro 7");
         String current = prefs(activity).getString(SELECTED, CLASSIC);
-        int selected = RELIEF.equals(current) ? 1 : 0;
+        int selected = RELIEF.equals(current) ? 1 : (RETRO.equals(current) ? 2 : 0);
+        ThemeProfile base = selected == 1 ? ThemeProfile.RELIEF : (selected == 2 ? ThemeProfile.RETRO7 : ThemeProfile.CLASSIC);
         for (Entry e : saved) {
-            if (e.id().equals(current)) selected = options.size();
-            options.add(e.profile.name + " (importato)");
+            if (e.id().equals(current)) { selected = options.size(); base = e.profile; }
+            options.add(e.profile.name + " (personale)");
         }
+        final ThemeProfile editorBase = base;
         new AlertDialog.Builder(activity).setTitle("Tema cruscotto")
                 .setSingleChoiceItems(options.toArray(new String[0]), selected, (picker, index) -> {
-                    String id = index == 0 ? CLASSIC : index == 1 ? RELIEF : saved.get(index - 2).id();
+                    String id = index == 0 ? CLASSIC : index == 1 ? RELIEF : index == 2 ? RETRO : saved.get(index - 3).id();
                     prefs(activity).edit().putString(SELECTED, id).apply();
                     load(activity, view);
                     if (index != 0 && !view.supportsReliefTheme())
@@ -79,6 +82,9 @@ final class ThemeStore {
                     picker.dismiss();
                 })
                 .setNeutralButton("Importa tema", (picker, which) -> open(activity))
+                .setNegativeButton("Personalizza colori", (picker, which) ->
+                        ThemeColorEditor.show(activity, editorBase, (name, palette) ->
+                                saveEdited(activity, view, editorBase, name, palette)))
                 .setPositiveButton("Chiudi", null).show();
     }
 
@@ -138,20 +144,46 @@ final class ThemeStore {
         }
     }
 
+    private static String saveEdited(Activity activity, DashboardView view, ThemeProfile base,
+                                     String name, int[] palette) {
+        try {
+            Entry entry = new Entry(base.asJson(name.trim(), palette));
+            List<Entry> saved = read(activity);
+            if (reserved(entry.profile.name)) return "Scegli un nome diverso dai temi integrati.";
+            for (Entry other : saved) if (other.profile.name.equalsIgnoreCase(entry.profile.name))
+                return "Nome gi\u00e0 in uso. Scegli un nome diverso.";
+            if (saved.size() >= MAX_THEMES) return "Hai raggiunto il limite di 8 temi personali.";
+            persist(activity, view, saved, entry);
+            notify(activity, "Tema salvato: " + entry.profile.name);
+            return null;
+        } catch (JSONException invalid) { return invalid.getMessage(); }
+    }
+
+    private static boolean reserved(String name) {
+        return name.equalsIgnoreCase(ThemeProfile.CLASSIC.name)
+                || name.equalsIgnoreCase(ThemeProfile.RELIEF.name)
+                || name.equalsIgnoreCase(ThemeProfile.RETRO7.name);
+    }
+
     private static void store(Activity activity, DashboardView view, Entry entry) {
+        if (reserved(entry.profile.name)) { notify(activity, "Il nome appartiene a un tema integrato."); return; }
         List<Entry> saved = read(activity);
         saved.removeIf(e -> e.id().equals(entry.id()));
         if (saved.size() >= MAX_THEMES) {
             notify(activity, "Limite di 8 temi. Usa il nome di un tema importato per sostituirlo.");
             return;
         }
+        persist(activity, view, saved, entry);
+        notify(activity, view.supportsReliefTheme() ? "Tema importato: " + entry.profile.name
+                : "Tema importato. Si applica al cruscotto in orizzontale.");
+    }
+
+    private static void persist(Activity activity, DashboardView view, List<Entry> saved, Entry entry) {
         saved.add(entry);
         JSONArray array = new JSONArray();
         for (Entry e : saved) array.put(e.json);
         prefs(activity).edit().putString(IMPORTS, array.toString()).putString(SELECTED, entry.id()).apply();
         load(activity, view);
-        notify(activity, view.supportsReliefTheme() ? "Tema importato: " + entry.profile.name
-                : "Tema importato. Si applica al cruscotto in orizzontale.");
     }
 
     private static void notify(Context context, String message) {

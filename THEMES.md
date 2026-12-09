@@ -1,6 +1,6 @@
 # Creare un tema per KTM DashOS
 
-Da **0.4.35**, Galaxy e Global possono importare temi del cruscotto senza aggiornare o rifirmare l'APK. I temi cambiano l'aspetto in orizzontale, non la telemetria, i Trip, il comportamento delle spie o l'animazione di base. In verticale si vede il Classico, anche se hai scelto un altro tema per il cruscotto orizzontale.
+Da **0.4.35**, Galaxy e Global possono importare temi del cruscotto senza aggiornare o rifirmare l'APK. I temi cambiano l'aspetto in orizzontale, non la telemetria, i dati dei Trip o il comportamento delle spie. Retro 7 ha un effetto di azzeramento e un feedback tattile dedicati al Trip, senza cambiare quali dati vengono azzerati. In verticale si vede il Classico, anche se hai scelto un altro tema per il cruscotto orizzontale.
 
 ## Prova in tre passaggi
 
@@ -10,12 +10,27 @@ Da **0.4.35**, Galaxy e Global possono importare temi del cruscotto senza aggior
 
 Puoi salvare fino a otto temi importati. Importandone uno con lo stesso nome sostituisci quello importato in precedenza, senza modificare i temi integrati. Condividi il JSON, non l'APK.
 
+## Personalizzare i colori nell'app (0.4.36)
+
+Seleziona prima **Classico**, **Rilievo 3D**, **Retro 7** o un tema personale. Riapri
+**Manutenzione > Tema cruscotto > Personalizza colori**. Scegli un elemento dal
+menu, modifica tonalità, saturazione e luminosità oppure digita un valore
+`#RRGGBB`. L'anteprima usa dati simulati, incluso il valore 100 km/h.
+Le cifre della velocità hanno un proprio colore, indipendente dal contagiri e
+dall'unità km/h. Un contrasto insufficiente blocca il salvataggio.
+
+**Predefinito** ripristina i colori del tema di partenza, anche se era importato o personale.
+**Salva tema** crea e seleziona una copia con un nuovo nome; non sovrascrive i temi
+già presenti. **Annulla** lascia il tema selezionato e la sua palette intatti.
+Ci sono fino a otto posti condivisi per temi importati e creati nell'app.
+
 ## Formato 1
 
 I campi obbligatori sono `schema: 1` e `name` (1–32 caratteri). Il resto è facoltativo e usa i valori di Rilievo 3D. Il file va compilato come un singolo oggetto JSON, senza chiavi estranee, con un limite di 8 KiB. Non supporta script, immagini, URL o altre risorse esterne.
 
-- `tachometer`: `"hook"` per l'uncino o `"straight"` per una barra orizzontale.
-- `colors`: valori esadecimali opachi nel formato `#RRGGBB`. `background` è lo sfondo; `panelTop` e `panelBottom` danno rilievo ai riquadri; `accent` colora contagiri e unità km/h; `gear` colora le marce; `track` colora i tasselli spenti. Usa sfondi scuri e accenti chiari: DashOS verifica il contrasto di etichette, marcia e unità km/h e non applica un tema illeggibile.
+- `style`: `"relief"` (predefinito), `"classic"` o `"retro7"`. I temi esistenti senza questo campo continuano a usare Rilievo 3D.
+- `tachometer`: `"hook"` per l'uncino o `"straight"` per una barra orizzontale. Questo campo e le coordinate di `layout` si applicano allo stile `relief`; Classico e Retro 7 conservano la loro geometria.
+- `colors`: valori esadecimali opachi nel formato `#RRGGBB`. `background` è lo sfondo; `panelTop` e `panelBottom` danno rilievo ai riquadri; `accent` colora contagiri e unità km/h; `gear` colora le marce; `track` colora i tasselli spenti; `speed` colora solo le cifre della velocità ed è bianco se omesso. Usa sfondi scuri e accenti chiari: DashOS verifica il contrasto di etichette, marcia e unità km/h e non applica un tema illeggibile.
 - `layout`: posizioni e misure sulla griglia orizzontale 880 × 360 interna al cruscotto. I valori sono interi, non millimetri né pixel fisici.
 
 | Campo | Valore base | Intervallo | Effetto |

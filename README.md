@@ -63,7 +63,7 @@ Two independent trip counters:
 - **TRIP 1**
 - **TRIP 2**
 
-Trip counters can be selected directly from the dashboard and reset with a three-second long press.
+Trip counters can be selected directly from the dashboard and reset with a three-second long press. On Retro 7, brief haptic ticks mark the hold (subject to Android haptic settings), then the active digits show all segments for 650 ms before displaying zero.
 
 The statistics interface provides information for the latest ride and cumulative usage, including:
 
@@ -83,7 +83,7 @@ Features include:
 - Drag-and-drop shortcut positioning
 - Support for navigation applications such as OsmAnd and Google Maps
 - Floating dashboard return button for quick access while using other applications
-- Hidden service menu for configuration and diagnostics
+- Open the service menu by holding the OBD button for two seconds
 
 The interface is intended to minimize unnecessary interactions while riding.
 
@@ -120,7 +120,7 @@ The application was designed around this specific hardware combination. Compatib
 
 ## Installation
 
-> **Custom-ROM APK and Google Play Protect.** The full release APK targets the Galaxy S9+ custom ROM and includes Deep Standby, the Bixby accessibility service and in-app updates. On Android devices with Google services, Play Protect can block installation of this APK. If it blocks the install, the full APK requires a setup where that block does not apply. The author's custom ROM has no Google services, so Play Protect is absent there. The standard Android build is named `0.4.35-global` and uses only the ordinary Android Bluetooth permission when you connect an OBD adapter. It does not replace your Home app or require root, device admin, accessibility, a modified ROM, or overlay permissions.
+> **Custom-ROM APK and Google Play Protect.** The full release APK targets the Galaxy S9+ custom ROM and includes Deep Standby, the Bixby accessibility service and in-app updates. On Android devices with Google services, Play Protect can block installation of this APK. If it blocks the install, the full APK requires a setup where that block does not apply. The author's custom ROM has no Google services, so Play Protect is absent there. The standard Android build is named `0.4.36-global` and uses only the ordinary Android Bluetooth permission when you connect an OBD adapter. It does not replace your Home app or require root, device admin, accessibility, a modified ROM, or overlay permissions.
 
 The project is primarily intended for personal and experimental use.
 
@@ -152,7 +152,7 @@ The dashboard should not be assumed to provide these values unless the correspon
 
 ## Build from source
 
-See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source tracks app version 0.4.35. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
+See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source tracks app version 0.4.36. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
 
 ## Project Scope
 
@@ -195,7 +195,7 @@ Android and other referenced product names are trademarks of their respective ow
 
 ## License
 
-The app source code is released under the [MIT License](LICENSE).
+The app source code is released under the [MIT License](LICENSE). The bundled DSEG7 font by keshikan is licensed separately under SIL Open Font License 1.1.
 
 ---
 
@@ -203,4 +203,4 @@ The app source code is released under the [MIT License](LICENSE).
 
 ## Dashboard themes
 
-Choose **Manutenzione → Tema cruscotto**. The built-in **Classico** stays available; **Rilievo 3D** uses a curved tachometer. You can import data-only themes without updating the APK. See [the theme guide](THEMES.md).
+Choose **Manutenzione → Tema cruscotto**. **Classico** stays available; **Rilievo 3D** has a hooked tachometer, and **Retro 7** has a circular tachometer, seven-segment digits and icon-only app shortcuts. **Personalizza colori** lets you preview, reset, and save a named palette, including an independent speed-digit color. You can still import data-only themes without updating the APK. See [the theme guide](THEMES.md).

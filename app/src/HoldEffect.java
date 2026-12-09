@@ -20,12 +20,19 @@ final class HoldEffect {
     }
 
     private final View invalidator;
-    private final HoldVisualState state = new HoldVisualState();
+    private final HoldVisualState state;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path clip = new Path();
     private final RectF bounds = new RectF();
 
-    HoldEffect(View invalidator) { this.invalidator = invalidator; }
+    HoldEffect(View invalidator) { this(invalidator, HoldVisualState.TRIP_HOLD_MS); }
+
+    HoldEffect(View invalidator, long holdMillis) {
+        this.invalidator = invalidator;
+        this.state = new HoldVisualState(holdMillis);
+    }
+
+    long holdMillis() { return state.holdMillis(); }
     void start() { state.start(SystemClock.uptimeMillis()); invalidator.invalidate(); }
     void cancel() { state.cancel(); invalidator.invalidate(); }
     void complete() { state.complete(SystemClock.uptimeMillis()); invalidator.invalidate(); }

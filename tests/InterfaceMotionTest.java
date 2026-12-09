@@ -25,6 +25,11 @@ final class InterfaceMotionTest {
         h.complete(5000); h.cancel(); check(h.fill(5000)==0 && h.burstElapsed(5010)==10);
         check(h.moving(5509) && !h.moving(5510));
         h.start(5515); check(h.burstElapsed(5516)==-1);
-        System.out.println("Gear directions, stale reads, hold progress, cancel and burst passed");
+        HoldVisualState obd = new HoldVisualState(HoldVisualState.OBD_HOLD_MS);
+        obd.start(100);
+        check(obd.holdMillis() == 2000 && obd.fill(1100) == .5f && obd.moving(2099));
+        check(obd.fill(2100) == 1 && !obd.moving(2100));
+        check(h.holdMillis() == 3000);
+        System.out.println("Gear directions, stale reads, TRIP/OBD hold progress, cancel and burst passed");
     }
 }

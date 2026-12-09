@@ -1,0 +1,28 @@
+package it.antoniogiudice.ktm690dash;
+
+public final class ThemePaletteTest {
+    public static void main(String[] args) {
+        ThemeProfile[] themes = { ThemeProfile.CLASSIC, ThemeProfile.RELIEF, ThemeProfile.RETRO7 };
+        for (ThemeProfile theme : themes) {
+            require(theme.hasReadableContrast(), "built-in palette must remain readable: " + theme.name);
+            require(theme.speedColor == ThemeProfile.SPEED_WHITE, "stock speed stays white");
+            int[] draft = theme.palette();
+            draft[6] = 0xffb2ecff;
+            ThemeProfile changed = theme.preview(draft);
+            require(changed.hasReadableContrast(), "pale blue speed is readable");
+            require(changed.speedColor == 0xffb2ecff && changed.accent == theme.accent,
+                    "speed color is independent of tachometer and unit");
+            require(changed.classic == theme.classic && changed.retro == theme.retro && changed.hook == theme.hook,
+                    "editing colors preserves layout");
+            require(theme.speedColor == ThemeProfile.SPEED_WHITE, "preview never mutates its base");
+            draft[6] = changed.background;
+            require(!ThemeProfile.readablePalette(draft), "invisible speed digits rejected");
+            require(changed.speedColor == 0xffb2ecff, "profile does not retain mutable draft array");
+        }
+        require("#00A2FF".equals(ThemeProfile.hex(0xff00a2ff)), "canonical hex format");
+        System.out.println("PASS: default theme contrast, independent speed colors, invalid guard, immutable preview");
+    }
+    private static void require(boolean good, String message) {
+        if (!good) throw new AssertionError(message);
+    }
+}

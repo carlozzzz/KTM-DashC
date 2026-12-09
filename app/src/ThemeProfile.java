@@ -12,42 +12,56 @@ import java.util.Iterator;
 
 final class ThemeProfile {
     static final int MAX_BYTES = 8192;
-    static final ThemeProfile RELIEF = new ThemeProfile();
+    static final ThemeProfile RELIEF = new ThemeProfile("Rilievo 3D", false, false);
+    static final ThemeProfile RETRO7 = new ThemeProfile("Retro 7", true, false);
+    static final ThemeProfile CLASSIC = new ThemeProfile("Classico", false, true);
+    static final int SPEED_WHITE = 0xfff2f6f8;
+    static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed"};
     final String name;
-    final int background, panelTop, panelBottom, accent, gear, track;
-    final boolean hook;
+    final int background, panelTop, panelBottom, accent, gear, track, speedColor;
+    final boolean hook, retro, classic;
     final int speedX, rpmX, gearX, speedSize, gearSize, segments, lean;
 
-    private ThemeProfile() {
-        name = "Rilievo 3D";
-        background = 0xff111417; panelTop = 0xff292f35; panelBottom = 0xff171a1e;
-        accent = 0xffff8c43; gear = 0xffffa361; track = 0xff39434c;
-        hook = true; speedX = 455; rpmX = 204; gearX = 779;
+    private ThemeProfile(String name, boolean retro, boolean classic) {
+        this.name = name;
+        this.retro = retro; this.classic = classic;
+        background = classic ? 0xff13171b : 0xff111417;
+        panelTop = classic ? 0xff1b2025 : 0xff292f35;
+        panelBottom = classic ? 0xff1b2025 : 0xff171a1e;
+        accent = classic ? 0xffff6600 : 0xffff8c43;
+        gear = classic ? 0xffffb45f : 0xffffa361;
+        track = classic ? 0xff343e47 : 0xff39434c;
+        speedColor = SPEED_WHITE;
+        hook = !classic && !retro; speedX = 455; rpmX = 204; gearX = 779;
         speedSize = 141; gearSize = 94; segments = 36; lean = 12;
     }
 
-    private ThemeProfile(JSONObject json) throws JSONException {
-        keys(json, "schema", "name", "tachometer", "colors", "layout");
+    private ThemeProfile(JSONObject json, boolean validateContrast) throws JSONException {
+        keys(json, "schema", "name", "tachometer", "colors", "layout", "style");
         if (number(json, "schema", 0, 0, 100) != 1) throw new JSONException("Versione del tema non supportata.");
         name = exactString(json, "name").trim();
         if (name.length() < 1 || name.length() > 32 || name.matches("(?s).*[\\p{Cc}\\p{Cf}].*"))
             throw new JSONException("Nome non valido.");
-        String shape = json.has("tachometer") ? exactString(json, "tachometer") : "hook";
+        String style = json.has("style") ? exactString(json, "style") : "relief";
+        if (!"relief".equals(style) && !"retro7".equals(style) && !"classic".equals(style))
+            throw new JSONException("Stile non valido.");
+        retro = "retro7".equals(style);
+        classic = "classic".equals(style);
+        ThemeProfile base = retro ? RETRO7 : (classic ? CLASSIC : RELIEF);
+        String shape = json.has("tachometer") ? exactString(json, "tachometer") : (base.hook ? "hook" : "straight");
         if (!"hook".equals(shape) && !"straight".equals(shape)) throw new JSONException("Contagiri non valido.");
         hook = "hook".equals(shape);
         JSONObject c = json.has("colors") ? json.getJSONObject("colors") : new JSONObject();
-        keys(c, "background", "panelTop", "panelBottom", "accent", "gear", "track");
-        background = color(c, "background", RELIEF.background);
-        panelTop = color(c, "panelTop", RELIEF.panelTop);
-        panelBottom = color(c, "panelBottom", RELIEF.panelBottom);
-        accent = color(c, "accent", RELIEF.accent);
-        gear = color(c, "gear", RELIEF.gear);
-        track = color(c, "track", RELIEF.track);
-        // Keep the fixed labels and configurable critical callouts legible.
-        if (contrast(0xffaab8c4, background) < 4.5 || contrast(0xffaab8c4, panelTop) < 4.5
-                || contrast(0xffaab8c4, panelBottom) < 4.5 || contrast(accent, background) < 4.5
-                || contrast(gear, panelTop) < 4.5 || contrast(gear, panelBottom) < 4.5)
-            throw new JSONException("Contrasto insufficiente. Usa uno sfondo scuro e colori accesi più chiari.");
+        keys(c, PALETTE_KEYS);
+        background = color(c, "background", base.background);
+        panelTop = color(c, "panelTop", base.panelTop);
+        panelBottom = color(c, "panelBottom", base.panelBottom);
+        accent = color(c, "accent", base.accent);
+        gear = color(c, "gear", base.gear);
+        track = color(c, "track", base.track);
+        speedColor = color(c, "speed", SPEED_WHITE);
+        if (validateContrast && !hasReadableContrast())
+            throw new JSONException("Contrasto insufficiente: usa pannelli scuri e cifre pi\u00f9 chiare.");
         JSONObject l = json.has("layout") ? json.getJSONObject("layout") : new JSONObject();
         keys(l, "speedX", "rpmX", "gearX", "speedSize", "gearSize", "segments", "lean");
         speedX = number(l, "speedX", RELIEF.speedX, 433, 477);
@@ -60,7 +74,49 @@ final class ThemeProfile {
     }
 
     static ThemeProfile parse(JSONObject json) throws JSONException {
-        return new ThemeProfile(json);
+        return new ThemeProfile(json, true);
+    }
+
+    int[] palette() {
+        return new int[]{background, panelTop, panelBottom, accent, gear, track, speedColor};
+    }
+
+    boolean hasReadableContrast() {
+        return readablePalette(palette());
+    }
+
+    static boolean readablePalette(int[] p) {
+        return contrast(0xffaab8c4, p[0]) >= 4.5 && contrast(0xffaab8c4, p[1]) >= 4.5
+                && contrast(0xffaab8c4, p[2]) >= 4.5 && contrast(p[3], p[0]) >= 4.5
+                && contrast(p[4], p[1]) >= 4.5 && contrast(p[4], p[2]) >= 4.5
+                && contrast(p[6], p[0]) >= 4.5 && contrast(p[6], p[1]) >= 4.5
+                && contrast(p[6], p[2]) >= 4.5;
+    }
+
+    JSONObject asJson(String newName, int[] p) throws JSONException {
+        JSONObject c = new JSONObject(), l = new JSONObject();
+        for (int i = 0; i < PALETTE_KEYS.length; i++) c.put(PALETTE_KEYS[i], hex(p[i]));
+        l.put("speedX", speedX).put("rpmX", rpmX).put("gearX", gearX)
+                .put("speedSize", speedSize).put("gearSize", gearSize)
+                .put("segments", segments).put("lean", lean);
+        return new JSONObject().put("schema", 1).put("name", newName)
+                .put("style", retro ? "retro7" : (classic ? "classic" : "relief"))
+                .put("tachometer", hook ? "hook" : "straight").put("colors", c).put("layout", l);
+    }
+
+    ThemeProfile preview(int[] palette) { return new ThemeProfile(this, palette); }
+
+    private ThemeProfile(ThemeProfile base, int[] p) {
+        name = base.name;
+        retro = base.retro; classic = base.classic; hook = base.hook;
+        speedX = base.speedX; rpmX = base.rpmX; gearX = base.gearX;
+        speedSize = base.speedSize; gearSize = base.gearSize; segments = base.segments; lean = base.lean;
+        background = p[0]; panelTop = p[1]; panelBottom = p[2]; accent = p[3];
+        gear = p[4]; track = p[5]; speedColor = p[6];
+    }
+
+    static String hex(int color) {
+        return String.format(java.util.Locale.ROOT, "#%06X", color & 0x00ffffff);
     }
 
     static JSONObject decode(String text) throws JSONException {
