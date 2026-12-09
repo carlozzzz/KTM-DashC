@@ -2,19 +2,27 @@ package it.antoniogiudice.ktm690dash;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Context;
+import android.app.DownloadManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Environment;
 import android.provider.Settings;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import javax.net.ssl.HttpsURLConnection;
 
 final class DashUpdates {
@@ -22,7 +30,9 @@ final class DashUpdates {
     static final String FILE = "dashos-update.apk";
     private static final String REPO = "giudiceanto/KTM-Dash";
     private static final String API = "https://api.github.com/repos/" + REPO;
+    private static final String RELEASES = "https://github.com/" + REPO + "/releases";
     private static final long MAX_APK = 50L * 1024 * 1024;
+    private static final String VERSION = "[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}";
     private final Activity activity;
     private static final java.util.concurrent.ExecutorService IO =
             java.util.concurrent.Executors.newSingleThreadExecutor();
@@ -42,17 +52,123 @@ final class DashUpdates {
             try {
                 PackageInfo installed = activity.getPackageManager().getPackageInfo(activity.getPackageName(), 0);
                 Release release = latest(installed.versionName);
-                done(progress, () -> {
-                    if (release == null) message("Nessun aggiornamento disponibile.");
-                    else new AlertDialog.Builder(activity).setTitle("DashOS " + release.version)
-                            .setMessage("Vuoi scaricare l’aggiornamento? Installa solo a moto ferma.")
-                            .setNegativeButton("Annulla", null)
-                            .setPositiveButton("Scarica", (d, w) -> download(release)).show();
-                });
+                done(progress, () -> showResult(release == null ? "Nessun aggiornamento disponibile."
+                        : "Vuoi scaricare l'aggiornamento? Installa solo a moto ferma.", release));
             } catch (Exception e) {
-                done(progress, () -> message("Impossibile controllare gli aggiornamenti. Verifica la connessione a Internet e riprova."));
+                done(progress, () -> showResult("Impossibile controllare gli aggiornamenti. Verifica la connessione a Internet e riprova.", null));
             }
         });
+    }
+
+    private void showResult(String text, Release release) {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity)
+                .setTitle(release == null ? "Cerca aggiornamenti" : "DashOS " + release.version)
+                .setMessage(text)
+                .setNeutralButton("Release precedenti", (d, w) -> openHistory());
+        if (release == null) dialog.setPositiveButton("OK", null);
+        else dialog.setNegativeButton("Annulla", null)
+                .setPositiveButton("Scarica", (d, w) -> download(release));
+        dialog.show();
+    }
+
+    private void openHistory() {
+        if (busy) return;
+        busy = true;
+        AlertDialog progress = progress("Caricamento delle release precedenti.");
+        IO.execute(() -> {
+            try {
+                String installed = activity.getPackageManager()
+                        .getPackageInfo(activity.getPackageName(), 0).versionName;
+                List<Release> archive = history(installed);
+                done(progress, () -> showHistory(archive));
+            } catch (Exception e) {
+                done(progress, () -> new AlertDialog.Builder(activity).setTitle("Release precedenti")
+                        .setMessage("Impossibile caricare le release. Riprova.")
+                        .setNegativeButton("Chiudi", null)
+                        .setPositiveButton("Riprova", (d, w) -> openHistory()).show());
+            }
+        });
+    }
+
+    private List<Release> history(String installed) throws Exception {
+        List<Release> archive = new ArrayList<>();
+        boolean hasNext;
+        int page = 1;
+        do {
+            HttpsURLConnection c = connect(new URL(API + "/releases?per_page=30&page=" + page++));
+            try {
+                int status = c.getResponseCode();
+                if (status != 200) throw new IOException("GitHub " + status);
+                JSONArray releases = new JSONArray(readJson(c, 4 * 1024 * 1024));
+                for (int i = 0; i < releases.length(); i++) {
+                    Release release = publishedApk(releases.getJSONObject(i));
+                    if (release != null && newer(installed, release.version)) archive.add(release);
+                }
+                String links = c.getHeaderField("Link");
+                hasNext = links != null && links.contains("rel=\"next\"");
+            } finally { c.disconnect(); }
+        } while (hasNext);
+        archive.sort((a, b) -> compareVersions(b.version, a.version));
+        return archive;
+    }
+
+    private void showHistory(List<Release> archive) {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(activity).setTitle("Release precedenti")
+                .setPositiveButton("Chiudi", null);
+        if (archive.isEmpty()) {
+            dialog.setMessage("Nessuna release precedente con APK disponibile.").show();
+            return;
+        }
+        ScrollView scroll = new ScrollView(activity);
+        LinearLayout rows = new LinearLayout(activity);
+        rows.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(16 * activity.getResources().getDisplayMetrics().density);
+        rows.setPadding(pad, 0, pad, 0);
+        scroll.addView(rows);
+        for (Release release : archive) {
+            LinearLayout row = new LinearLayout(activity);
+            Button download = new Button(activity);
+            download.setText(release.version);
+            download.setContentDescription("Scarica DashOS " + release.version);
+            download.setOnClickListener(v -> downloadHistoricalApk(release));
+            row.addView(download, new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            Button link = new Button(activity);
+            link.setAllCaps(false);
+            link.setText("Link");
+            link.setContentDescription("Apri la pagina GitHub della release " + release.version);
+            link.setOnClickListener(v -> openReleasePage(release));
+            row.addView(link);
+            rows.addView(row);
+        }
+        dialog.setMessage("Tocca una versione per salvare l'APK in Download.").setView(scroll).show();
+    }
+
+    private void downloadHistoricalApk(Release release) {
+        DownloadManager manager = activity.getSystemService(DownloadManager.class);
+        if (manager == null) {
+            message("Download non disponibili.");
+            return;
+        }
+        String name = apkName(release.version);
+        try {
+            manager.enqueue(new DownloadManager.Request(Uri.parse(release.url.toString()))
+                    .setTitle(name).setMimeType(APK_TYPE)
+                    .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name));
+            Toast.makeText(activity, "Download avviato", Toast.LENGTH_SHORT).show();
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException e) {
+            message("Impossibile avviare il download dell'APK.");
+        }
+    }
+
+    private void openReleasePage(Release release) {
+        try {
+            activity.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(RELEASES + "/tag/" + release.tag))
+                    .addCategory(Intent.CATEGORY_BROWSABLE));
+        } catch (ActivityNotFoundException e) {
+            message("Nessun browser disponibile per aprire la release.");
+        }
     }
 
     private Release latest(String current) throws Exception {
@@ -66,37 +182,51 @@ final class DashUpdates {
                 } finally { repo.disconnect(); }
             }
             if (code != 200) throw new IOException("GitHub " + code);
-            ByteArrayOutputStream data = new ByteArrayOutputStream();
-            try (InputStream in = c.getInputStream()) { copy(in, data, 1024 * 1024, null); }
-            JSONObject json = new JSONObject(new String(data.toByteArray(), StandardCharsets.UTF_8));
-            String tag = json.getString("tag_name");
-            String version = tag.startsWith("v") ? tag.substring(1) : tag;
-            if (json.optBoolean("draft") || json.optBoolean("prerelease") || !newer(version, current)) return null;
-            JSONArray assets = json.getJSONArray("assets");
-            String name = "KTMDashOS-" + version + ".apk";
-            for (int i = 0; i < assets.length(); i++) {
-                JSONObject asset = assets.getJSONObject(i);
-                if (!name.equals(asset.optString("name"))) continue;
-                String digest = asset.optString("digest");
-                long size = asset.optLong("size");
-                if (!digest.matches("sha256:[a-f0-9]{64}") || size <= 0 || size > MAX_APK) continue;
-                URL url = new URL("https://github.com/" + REPO + "/releases/download/" + tag + "/" + name);
-                return new Release(version, url, size, digest.substring(7));
-            }
-            return null;
+            Release release = publishedApk(new JSONObject(readJson(c, 1024 * 1024)));
+            return release != null && newer(release.version, current) && release.sha != null
+                    && release.size > 0 && release.size <= MAX_APK ? release : null;
         } finally { c.disconnect(); }
     }
 
+    private static String readJson(HttpsURLConnection connection, long limit) throws IOException {
+        ByteArrayOutputStream data = new ByteArrayOutputStream();
+        try (InputStream in = connection.getInputStream()) { copy(in, data, limit, null); }
+        return new String(data.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private static Release publishedApk(JSONObject json) throws Exception {
+        if (json.optBoolean("draft") || json.optBoolean("prerelease")) return null;
+        String tag = json.optString("tag_name");
+        String version = tag.startsWith("v") ? tag.substring(1) : tag;
+        if (!version.matches(VERSION)) return null;
+        JSONArray assets = json.optJSONArray("assets");
+        if (assets == null) return null;
+        String name = apkName(version);
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (!name.equals(asset.optString("name")) || !"uploaded".equals(asset.optString("state"))) continue;
+            String digest = asset.optString("digest");
+            String sha = digest.matches("sha256:[a-f0-9]{64}") ? digest.substring(7) : null;
+            URL url = new URL(RELEASES + "/download/" + tag + "/" + name);
+            return new Release(version, tag, url, asset.optLong("size"), sha);
+        }
+        return null;
+    }
+
+    private static String apkName(String version) { return "KTMDashOS-" + version + ".apk"; }
+
     static boolean newer(String candidate, String installed) {
-        if (candidate == null || installed == null ||
-                !candidate.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}") ||
-                !installed.matches("[0-9]{1,6}\\.[0-9]{1,6}\\.[0-9]{1,6}")) return false;
+        return candidate != null && installed != null && candidate.matches(VERSION)
+                && installed.matches(VERSION) && compareVersions(candidate, installed) > 0;
+    }
+
+    private static int compareVersions(String candidate, String installed) {
         String[] a = candidate.split("\\."), b = installed.split("\\.");
         for (int i = 0; i < 3; i++) {
             int cmp = Integer.compare(Integer.parseInt(a[i]), Integer.parseInt(b[i]));
-            if (cmp != 0) return cmp > 0;
+            if (cmp != 0) return cmp;
         }
-        return false;
+        return 0;
     }
 
     private void download(Release release) {
@@ -218,11 +348,11 @@ final class DashUpdates {
     }
 
     private static final class Release {
-        final String version, sha;
+        final String version, tag, sha;
         final URL url;
         final long size;
-        Release(String version, URL url, long size, String sha) {
-            this.version = version; this.url = url; this.size = size; this.sha = sha;
+        Release(String version, String tag, URL url, long size, String sha) {
+            this.version = version; this.tag = tag; this.url = url; this.size = size; this.sha = sha;
         }
     }
 }

@@ -3,6 +3,7 @@ package it.antoniogiudice.ktm690dash;
 import android.Manifest;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
+import android.app.ActivityManager;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
 import android.app.admin.DevicePolicyManager;
@@ -388,22 +389,37 @@ public final class MainActivity extends Activity {
     }
 
     private void launchShortcut(Intent intent) {
+        shortcutActive = true;
         try {
             startActivity(intent);
-            shortcutActive = true;
         } catch (ActivityNotFoundException | SecurityException unavailable) {
+            shortcutActive = false;
             appShortcuts.refresh();
             showMessage("Questa app non è disponibile.");
         }
     }
 
     private void syncReturnButton() {
-        if (!started && shortcutActive && !standby.sleeping()
+        if (!started && !isStockBuild() && !standby.sleeping() && Settings.canDrawOverlays(this)
                 && getSystemService(PowerManager.class).isInteractive()
-                && !getSystemService(KeyguardManager.class).isKeyguardLocked()) {
+                && !getSystemService(KeyguardManager.class).isKeyguardLocked()
+                && (shortcutActive || navigationInForeground())) {
             returnButton.show();
         } else {
             returnButton.hide();
+        }
+    }
+
+    @SuppressWarnings("deprecation") private boolean navigationInForeground() {
+        ActivityManager manager = getSystemService(ActivityManager.class);
+        if (manager == null) return false;
+        try {
+            java.util.List<ActivityManager.RunningTaskInfo> tasks = manager.getRunningTasks(1);
+            if (tasks.isEmpty() || tasks.get(0).topActivity == null) return false;
+            String slot = OpenAppCycle.slot(tasks.get(0).topActivity.getPackageName());
+            return OpenAppCycle.OSM.equals(slot) || OpenAppCycle.MAPS.equals(slot);
+        } catch (SecurityException unavailable) {
+            return false;
         }
     }
 
