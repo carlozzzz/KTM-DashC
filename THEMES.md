@@ -17,7 +17,7 @@ Seleziona prima **Classico**, **Rilievo 3D**, **Retro 7** o un tema personale. R
 menu, modifica tonalità, saturazione e luminosità oppure digita un valore
 `#RRGGBB`. L'anteprima usa dati simulati, incluso il valore 100 km/h.
 Le cifre della velocità hanno un proprio colore, indipendente dal contagiri e
-dall'unità km/h. Un contrasto insufficiente blocca il salvataggio.
+dall'unità km/h. Se il contrasto è basso compare un avviso, ma puoi salvare lo stesso.
 
 **Predefinito** ripristina i colori del tema di partenza, anche se era importato o personale.
 **Salva tema** crea e seleziona una copia con un nuovo nome; non sovrascrive i temi
@@ -30,7 +30,7 @@ I campi obbligatori sono `schema: 1` e `name` (1–32 caratteri). Il resto è fa
 
 - `style`: `"relief"` (predefinito), `"classic"` o `"retro7"`. I temi esistenti senza questo campo continuano a usare Rilievo 3D.
 - `tachometer`: `"hook"` per l'uncino o `"straight"` per una barra orizzontale. Questo campo e le coordinate di `layout` si applicano allo stile `relief`; Classico e Retro 7 conservano la loro geometria.
-- `colors`: valori esadecimali opachi nel formato `#RRGGBB`. `background` è lo sfondo; `panelTop` e `panelBottom` danno rilievo ai riquadri; `accent` colora contagiri e unità km/h; `gear` colora le marce; `track` colora i tasselli spenti; `speed` colora solo le cifre della velocità ed è bianco se omesso. Usa sfondi scuri e accenti chiari: DashOS verifica il contrasto di etichette, marcia e unità km/h e non applica un tema illeggibile.
+- `colors`: valori esadecimali opachi nel formato `#RRGGBB`. `background` è lo sfondo; `panelTop` e `panelBottom` danno rilievo ai riquadri; `accent` colora contagiri e unità km/h; `gear` colora le marce; `track` colora i tasselli spenti; `speed` colora solo le cifre della velocità ed è bianco se omesso. Usa sfondi scuri e accenti chiari: DashOS mostra un avviso nell’editor se il contrasto è basso, senza bloccare il tema.
 - `layout`: posizioni e misure sulla griglia orizzontale 880 × 360 interna al cruscotto. I valori sono interi, non millimetri né pixel fisici.
 
 | Campo | Valore base | Intervallo | Effetto |

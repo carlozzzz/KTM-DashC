@@ -5,22 +5,27 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
 
 final class Retro7Dial {
-    static final float TRIP_X = 440, TRIP_LEFT = 373, TRIP_TOP = 305,
-            TRIP_RIGHT = 516, TRIP_BOTTOM = 359;
-    private static final float CX = 440, CY = 177;
+    static final float TRIP_X = 440, TRIP_LEFT = 368, TRIP_TOP = 317,
+            TRIP_RIGHT = 512, TRIP_BOTTOM = 356;
+    private static final float CX = 440, CY = 204;
+    private static final float RIM_OUTER = 197, RIM_INNER = 171, RIM_FACE = 192;
+    private static final float SPEED_RIGHT = 508;
     private static final float ARC_START = 136, ARC_SWEEP = 268;
-    private static final float GEAR_LEFT = 546, GEAR_TOP = 145, GEAR_RIGHT = 579, GEAR_BOTTOM = 194;
+    private static final float GEAR_LEFT = 542, GEAR_TOP = 161, GEAR_RIGHT = 587, GEAR_BOTTOM = 231;
     private static final int TEXT = 0xfff2f6f8, MUTED = 0xff9aa9b8, RED = 0xffff5056,
             OFF = 0xff71818d, GREEN = 0xff70de95;
 
     private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
-    private final Typeface digits, labels, logo;
+    private final Typeface digits, labels, logo, neutral;
+    private final Rect gearInk = new Rect();
+    private final float gearInkHeight;
     private final Drawable batteryIcon, coolantIcon, fuelIcon, engineIcon, standIcon;
     private final ThemeProfile theme;
     private final Path[] dialDark, dialFaces, tps = new Path[7], coolantMarks = new Path[7];
@@ -33,22 +38,27 @@ final class Retro7Dial {
               Drawable battery, Drawable coolant, Drawable fuel, Drawable engine, Drawable stand) {
         this.theme = theme; this.digits = digits; labels = label;
         logo = Typeface.create(number, Typeface.BOLD_ITALIC);
+        neutral = Typeface.create(number, Typeface.BOLD);
         batteryIcon = battery; coolantIcon = coolant; fuelIcon = fuel; engineIcon = engine; standIcon = stand;
         glow = new RadialGradient(CX, CY + 13, 332,
                 new int[] {blend(theme.background, theme.panelTop, .95f), theme.background},
                 new float[] {0, 1}, Shader.TileMode.CLAMP);
 
         p.setTypeface(digits);
-        p.setTextSize(108);
-        speedFontSize = 108f * Math.min(1, 202f / Math.max(1f, p.measureText("888")));
+        p.setTextSize(126);
+        speedFontSize = 126f * Math.min(1, 203f / Math.max(1f, p.measureText("888")));
+
+        p.setTextSize(51);
+        p.getTextBounds("8", 0, 1, gearInk);
+        gearInkHeight = gearInk.height();
 
         int n = theme.segments;
         dialDark = new Path[n]; dialFaces = new Path[n];
         for (int i = 0; i < n; i++) {
             float a = dialStart(i), span = dialEnd(i) - a;
             dialDark[i] = new Path(); dialFaces[i] = new Path();
-            wedge(dialDark[i], CX, CY, 169, 147, a, span);
-            wedge(dialFaces[i], CX, CY, 169, 165, a, span);
+            wedge(dialDark[i], CX, CY, RIM_OUTER, RIM_INNER, a, span);
+            wedge(dialFaces[i], CX, CY, RIM_OUTER, RIM_FACE, a, span);
         }
         for (int i = 0; i < tps.length; i++) {
             tps[i] = new Path(); coolantMarks[i] = new Path();
@@ -78,15 +88,17 @@ final class Retro7Dial {
               int flags, Boolean mil, Boolean stand, Boolean reserve, boolean exactTripZero) {
         p.setColor(theme.background);
         p.setShader(glow);
-        c.drawRoundRect(1, 1, 879, 359, 14, 14, p);
+        c.drawPaint(p);
         p.setShader(null);
-        strokeBox(c, 1, 1, 879, 359, 14, blend(theme.track, theme.background, .45f));
         header(c, voltage, adapterVoltage, clock);
         tach(c, barRpm);
         gauges(c, throttle, coolant);
-        text(c, "RPM × 1000", CX, 116, 10.5f, MUTED, labels, Paint.Align.CENTER);
-        displayNumber(c, speed, CX, 207, speedFontSize, theme.speedColor, Paint.Align.CENTER);
-        text(c, "km/h", CX, 229, 17, theme.accent == ThemeProfile.RETRO7.accent ? TEXT : theme.accent,
+        text(c, "RPM × 1000", CX, 142, 11.5f, MUTED, labels, Paint.Align.CENTER);
+        // DSEG has tabular digits. A right anchor adds hundreds on the left
+        // without moving the tens, units, or the fixed km/h label.
+        if ("-".equals(speed)) displayNumber(c, speed, CX, 252, speedFontSize, theme.speedColor, Paint.Align.CENTER);
+        else displayNumber(c, speed, SPEED_RIGHT, 252, speedFontSize, theme.speedColor, Paint.Align.RIGHT);
+        text(c, "km/h", CX, 280, 18, theme.accent == ThemeProfile.RETRO7.accent ? TEXT : theme.accent,
                 labels, Paint.Align.CENTER);
         gear(c, gear, gearMotion, now);
         trip(c, exactTripZero ? "0" : trip, tripNumber, tripFlash);
@@ -140,8 +152,8 @@ final class Retro7Dial {
                 fill(c, dialDark[i], lit);
                 fill(c, dialFaces[i], blend(lit, TEXT, .22f));
             } else if (upto > a) {
-                wedge(tip, CX, CY, 169, 147, a, upto - a);
-                wedge(tipFace, CX, CY, 169, 165, a, upto - a);
+                wedge(tip, CX, CY, RIM_OUTER, RIM_INNER, a, upto - a);
+                wedge(tipFace, CX, CY, RIM_OUTER, RIM_FACE, a, upto - a);
                 fill(c, tip, lit); fill(c, tipFace, blend(lit, TEXT, .22f));
             }
         }
@@ -149,8 +161,8 @@ final class Retro7Dial {
             double a = Math.toRadians(ARC_START + i * ARC_SWEEP / 9f);
             float x = (float) Math.cos(a), y = (float) Math.sin(a);
             boolean labelled = i % 2 == 0 || i == 9;
-            line(c, CX + x * 139, CY + y * 139, CX + x * 145, CY + y * 145, OFF, labelled ? 1.65f : 1);
-            if (labelled) text(c, Integer.toString(i), CX + x * 131, CY + y * 131 + 5.2f,
+            line(c, CX + x * (RIM_INNER - 8), CY + y * (RIM_INNER - 8), CX + x * (RIM_INNER - 2), CY + y * (RIM_INNER - 2), OFF, labelled ? 1.65f : 1);
+            if (labelled) text(c, Integer.toString(i), CX + x * (RIM_INNER - 15), CY + y * (RIM_INNER - 15) + 5.2f,
                     16, i == 9 ? RED : TEXT, labels, Paint.Align.CENTER);
         }
     }
@@ -190,19 +202,41 @@ final class Retro7Dial {
         p.setColor(theme.panelBottom);
         c.drawRoundRect(GEAR_LEFT, GEAR_TOP, GEAR_RIGHT, GEAR_BOTTOM, 7, 7, p);
         strokeBox(c, GEAR_LEFT, GEAR_TOP, GEAR_RIGHT, GEAR_BOTTOM, 7, theme.track);
-        float center = (GEAR_LEFT + GEAR_RIGHT) / 2;
-        if (!motion.moving(now)) { gearNumber(c, current, center, 181); return; }
-        float shift = motion.direction() * (GEAR_BOTTOM - GEAR_TOP - 5);
-        float progress = motion.amount(now);
-        c.save(); c.clipRect(GEAR_LEFT + 2, GEAR_TOP + 2, GEAR_RIGHT - 2, GEAR_BOTTOM - 2);
-        gearNumber(c, motion.previous(), center, 181 - shift * progress);
-        gearNumber(c, current, center, 181 + shift * (1 - progress));
+        float x = (GEAR_LEFT + GEAR_RIGHT) / 2f, y = (GEAR_TOP + GEAR_BOTTOM) / 2f;
+        c.save();
+        c.clipRect(GEAR_LEFT + 3, GEAR_TOP + 3, GEAR_RIGHT - 3, GEAR_BOTTOM - 3);
+        if (!motion.moving(now)) {
+            gearNumber(c, current, x, y);
+        } else {
+            float shift = motion.direction() * (GEAR_BOTTOM - GEAR_TOP - 6);
+            float progress = motion.amount(now);
+            gearNumber(c, motion.previous(), x, y - shift * progress);
+            gearNumber(c, current, x, y + shift * (1 - progress));
+        }
         c.restore();
     }
 
     private void gearNumber(Canvas c, String current, float x, float y) {
-        if ("N".equals(current)) text(c, current, x, y, 34, GREEN, logo, Paint.Align.CENTER);
-        else displayNumber(c, current, x, y, 37, "-".equals(current) ? MUTED : theme.gear, Paint.Align.CENTER);
+        boolean isNeutral = "N".equals(current);
+        int digit = current.length() == 1 ? Character.digit(current.charAt(0), 10) : -1;
+        String label = isNeutral ? "N" : digit >= 0 ? Integer.toString(digit) : "-";
+        p.setTypeface(isNeutral ? neutral : digit >= 0 ? digits : labels);
+        p.setTextAlign(Paint.Align.LEFT);
+        p.setTextSize(51);
+        p.getTextBounds(label, 0, label.length(), gearInk);
+        float maxWidth = GEAR_RIGHT - GEAR_LEFT - 10;
+        float maxHeight = Math.min(gearInkHeight, GEAR_BOTTOM - GEAR_TOP - 12);
+        // Keep the ink, not the advance box, centered; the DSEG italic bearings vary by digit.
+        float fit = Math.min(maxWidth / Math.max(1, gearInk.width()),
+                maxHeight / Math.max(1, gearInk.height()));
+        if (digit < 0 && !isNeutral) fit = Math.min(fit, 1);
+        p.setColor(isNeutral ? GREEN : digit < 0 ? MUTED : theme.gear);
+        c.save();
+        c.translate(x, y);
+        c.scale(fit, fit);
+        c.drawText(label, -(gearInk.left + gearInk.right) / 2f,
+                -(gearInk.top + gearInk.bottom) / 2f, p);
+        c.restore();
     }
 
     private void trip(Canvas c, String current, int number, String flash) {

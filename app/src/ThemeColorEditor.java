@@ -27,7 +27,7 @@ final class ThemeColorEditor {
     private static final String[] LABELS = {"Sfondo", "Pannelli (alto)", "Pannelli (basso)",
             "Contagiri e km/h", "Cifra della marcia", "Tasselli spenti", "Cifre della velocit\u00e0"};
 
-    interface Save { String apply(String name, int[] palette); }
+    interface Save { String apply(String name, int[] palette, Runnable done); }
 
     static void show(Activity activity, ThemeProfile base, Save save) {
         new ThemeColorEditor(activity, base, save).open();
@@ -112,12 +112,11 @@ final class ThemeColorEditor {
                 syncField();
             });
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
-                if (!validHex || !ThemeProfile.readablePalette(draft)) return;
+                if (!validHex) return;
                 String entered = name.getText().toString().trim();
                 if (entered.isEmpty()) { name.setError("Inserisci un nome."); return; }
-                String problem = save.apply(entered, draft.clone());
-                if (problem == null) dialog.dismiss();
-                else name.setError(problem);
+                String problem = save.apply(entered, draft.clone(), dialog::dismiss);
+                if (problem != null) name.setError(problem);
             });
             syncField();
         });
@@ -187,10 +186,10 @@ final class ThemeColorEditor {
         boolean readable = ThemeProfile.readablePalette(draft);
         explanation.setText(!validHex ? "Inserisci un HEX valido nel formato #RRGGBB."
                 : readable ? "Contrasto verificato. Il tema originale non verr\u00e0 modificato."
-                : "Contrasto insufficiente (minimo 4,5:1). Schiarisci cifre e accenti o scurisci i pannelli.");
+                : "Contrasto basso (sotto 4,5:1): alcuni dati potrebbero essere poco leggibili. Puoi salvare comunque.");
         explanation.setTextColor(validHex && readable ? DashPanels.MUTED : 0xffffb089);
         if (dialog != null && dialog.isShowing())
-            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(validHex && readable);
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(validHex);
     }
 
     private final class Plane extends View {

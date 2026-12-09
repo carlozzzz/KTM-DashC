@@ -13,17 +13,35 @@ import java.nio.charset.StandardCharsets;
 
 final class StatsBackup {
     private static final String FORMAT = "ktm-dashos-stats";
-    private static final int LIMIT = 16384;
+    private static final int LIMIT = 128 * 1024;
+    private static final String FULL_FORMAT = "ktm-dashos-backup";
     final double trip1, trip2;
     final int selected;
     final RideStats last, total;
+    final ThemeStore.Snapshot themes;
+    final PollIntervals intervals;
+    final int lamps;
 
-    StatsBackup(double trip1, double trip2, int selected, RideStats last, RideStats total) {
+    boolean full() { return themes != null; }
+
+    StatsBackup withSettings(ThemeStore.Snapshot themes, PollIntervals intervals, int lamps) {
+        return new StatsBackup(trip1, trip2, selected, last, total, themes, intervals, lamps);
+    }
+
+    private StatsBackup(double trip1, double trip2, int selected, RideStats last, RideStats total,
+                        ThemeStore.Snapshot themes, PollIntervals intervals, int lamps) {
         this.trip1 = trip1;
         this.trip2 = trip2;
         this.selected = selected;
         this.last = last;
         this.total = total;
+        this.themes = themes;
+        this.intervals = intervals;
+        this.lamps = lamps;
+    }
+
+    StatsBackup(double trip1, double trip2, int selected, RideStats last, RideStats total) {
+        this(trip1, trip2, selected, last, total, null, null, 0);
     }
 
     private static JSONObject pack(RideStats value) throws JSONException {
@@ -32,9 +50,16 @@ final class StatsBackup {
     }
 
     String encode() throws JSONException {
-        return new JSONObject().put("format", FORMAT).put("version", 1)
-                .put("trip1Km", trip1).put("trip2Km", trip2).put("selectedTrip", selected + 1)
-                .put("lastRide", pack(last)).put("total", pack(total)).toString(2);
+        JSONObject root = new JSONObject().put("format", full() ? FULL_FORMAT : FORMAT)
+                .put("version", 1).put("trip1Km", trip1).put("trip2Km", trip2)
+                .put("selectedTrip", selected + 1).put("lastRide", pack(last)).put("total", pack(total));
+        if (full()) {
+            JSONObject periods = new JSONObject();
+            for (Telemetry.Metric m : Telemetry.Metric.values()) periods.put(m.name(), intervals.get(m));
+            root.put("themes", themes.encode()).put("spie", new JSONObject()
+                    .put("warningLamps", lamps).put("pollIntervalsMs", periods));
+        }
+        return root.toString(2);
     }
 
     private static double number(JSONObject value, String key) throws JSONException {
@@ -66,7 +91,9 @@ final class StatsBackup {
         Object root = tokener.nextValue();
         if (!(root instanceof JSONObject) || tokener.nextClean() != 0) throw new JSONException("Invalid document");
         JSONObject value = (JSONObject) root;
-        if (!FORMAT.equals(value.get("format")) || integer(value, "version") != 1)
+        Object format = value.get("format");
+        boolean full = FULL_FORMAT.equals(format);
+        if ((!full && !FORMAT.equals(format)) || integer(value, "version") != 1)
             throw new JSONException("Unsupported backup");
         long trip = integer(value, "selectedTrip");
         if (trip != 1 && trip != 2) throw new JSONException("Invalid trip");
@@ -74,8 +101,22 @@ final class StatsBackup {
         RideStats total = unpack(value.getJSONObject("total"));
         if (last.kilometres > total.kilometres || last.durationMs > total.durationMs
                 || last.topSpeed > total.topSpeed) throw new JSONException("Invalid totals");
-        return new StatsBackup(number(value, "trip1Km"), number(value, "trip2Km"),
+        StatsBackup stats = new StatsBackup(number(value, "trip1Km"), number(value, "trip2Km"),
                 (int) trip - 1, last, total);
+        if (!full) return stats;
+        ThemeStore.Snapshot themes = ThemeStore.Snapshot.decode(value.getJSONObject("themes"));
+        JSONObject settings = value.getJSONObject("spie");
+        long lamps = integer(settings, "warningLamps");
+        if (lamps > (WarningLamps.ENGINE | WarningLamps.SIDESTAND | WarningLamps.FUEL))
+            throw new JSONException("Invalid warning lamps");
+        JSONObject periods = settings.getJSONObject("pollIntervalsMs");
+        PollIntervals intervals = PollIntervals.DEFAULTS;
+        for (Telemetry.Metric m : Telemetry.Metric.values()) {
+            long interval = integer(periods, m.name());
+            if (!PollIntervals.isValid(m, interval)) throw new JSONException("Invalid interval: " + m);
+            intervals = intervals.with(m, interval);
+        }
+        return stats.withSettings(themes, intervals, (int) lamps);
     }
 
     void write(ContentResolver resolver, Uri uri) throws IOException, JSONException {
@@ -105,5 +146,10 @@ final class StatsBackup {
                 .putLong("trip_2", Double.doubleToLongBits(trip2))
                 .putInt("selected_trip", selected);
         history.restore(editor, last, total);
+        if (full()) {
+            editor.putInt("warning_lamps", lamps);
+            for (Telemetry.Metric m : Telemetry.Metric.values())
+                editor.putLong("poll_ms_" + m.name(), intervals.get(m));
+        }
     }
 }

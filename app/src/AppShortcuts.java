@@ -6,12 +6,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
-import android.content.res.ColorStateList;
 import android.provider.Settings;
 import android.content.pm.ResolveInfo;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.view.DragEvent;
 import android.view.Gravity;
 import android.view.View;
@@ -40,7 +38,7 @@ final class AppShortcuts extends HorizontalScrollView {
     private final Consumer<Intent> launch;
     private final SharedPreferences preferences;
     private final LinearLayout row;
-    private boolean removing, retro7;
+    private boolean removing;
     private ComponentName settingsFallback;
     private View dragged;
     private View dropTarget;
@@ -60,12 +58,6 @@ final class AppShortcuts extends HorizontalScrollView {
         row = new LinearLayout(context);
         setHorizontalScrollBarEnabled(false);
         addView(row, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT));
-        refresh();
-    }
-
-    void setRetro7(boolean enabled) {
-        if (retro7 == enabled) return;
-        retro7 = enabled;
         refresh();
     }
 
@@ -245,13 +237,7 @@ final class AppShortcuts extends HorizontalScrollView {
         button.setContentDescription(label);
         button.setTooltipText(label);
         button.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        if (retro7) {
-            GradientDrawable tile = new GradientDrawable();
-            tile.setColor(0xff161d23);
-            tile.setCornerRadius(size * .20f);
-            tile.setStroke(Math.max(1, gap / 3), 0xff3d4a57);
-            button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44ffffff), tile, null));
-        } else button.setBackground(background.get());
+        button.setBackground(background.get());
         return button;
     }
 
@@ -270,13 +256,11 @@ final class AppShortcuts extends HorizontalScrollView {
             available.putIfAbsent(app.activityInfo.packageName, app);
         }
         settingsFallback = null;
-        if (retro7) {
-            ResolveInfo settings = context.getPackageManager().resolveActivity(new Intent(Settings.ACTION_SETTINGS), 0);
-            if (settings != null && settings.activityInfo != null && settings.activityInfo.exported
-                    && !available.containsKey(settings.activityInfo.packageName)) {
-                available.put(settings.activityInfo.packageName, settings);
-                settingsFallback = new ComponentName(settings.activityInfo.packageName, settings.activityInfo.name);
-            }
+        ResolveInfo settings = context.getPackageManager().resolveActivity(new Intent(Settings.ACTION_SETTINGS), 0);
+        if (settings != null && settings.activityInfo != null && settings.activityInfo.exported
+                && !available.containsKey(settings.activityInfo.packageName)) {
+            available.put(settings.activityInfo.packageName, settings);
+            settingsFallback = new ComponentName(settings.activityInfo.packageName, settings.activityInfo.name);
         }
         return available;
     }

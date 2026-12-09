@@ -49,6 +49,7 @@ final class DashboardView extends FrameLayout {
     private long retroTripFlashUntil;
     private Retro7Dial retroDial;
     private final HoldEffect tripHold = new HoldEffect(this);
+    private final android.graphics.Rect speedInk = new android.graphics.Rect();
     private final GearMotion gearMotion = new GearMotion();
     private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon, standIcon;
     private Double rpm;
@@ -227,12 +228,25 @@ final class DashboardView extends FrameLayout {
     private float tripRight() { return retroTripActive() ? Retro7Dial.TRIP_RIGHT : width - 22; }
     private float tripBottom() { return retroTripActive() ? Retro7Dial.TRIP_BOTTOM : tripTop() + 57; }
 
+    // The full-screen page can have a cutout inset on only one side. Center Retro
+    // on the physical display axis without drawing over either unsafe edge.
+    private float retroCenterOffsetX() {
+        if (!retroTripActive() || !(getParent() instanceof View)) return 0f;
+        View page = (View) getParent();
+        return (page.getPaddingRight() - page.getPaddingLeft()) / 2f;
+    }
+
+    private float safeContentWidth(float offsetX) {
+        return Math.max(0, getWidth() - 2 * Math.abs(offsetX));
+    }
+
     @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
         super.onLayout(changed, left, top, right, bottom);
-        float sx = getWidth() / width;
+        float offsetX = retroCenterOffsetX();
+        float sx = safeContentWidth(offsetX) / width;
         float sy = getHeight() / height;
         if (!landscape || retroTripActive()) sx = sy = Math.min(sx, sy);
-        float x = (getWidth() - width * sx) / 2;
+        float x = (getWidth() - width * sx) / 2 + offsetX;
         float y = (getHeight() - height * sy) / 2;
         int l = Math.round(x + tripLeft() * sx);
         int t = Math.round(y + tripTop() * sy);
@@ -244,12 +258,13 @@ final class DashboardView extends FrameLayout {
     }
 
     @Override protected void onDraw(Canvas canvas) {
-        float scaleX = getWidth() / width;
+        float offsetX = retroCenterOffsetX();
+        float scaleX = safeContentWidth(offsetX) / width;
         float scaleY = getHeight() / height;
         if (scaleX <= 0 || scaleY <= 0) return;
         if (!landscape || retroTripActive()) scaleX = scaleY = Math.min(scaleX, scaleY);
         canvas.save();
-        canvas.translate((getWidth() - width * scaleX) / 2, (getHeight() - height * scaleY) / 2);
+        canvas.translate((getWidth() - width * scaleX) / 2 + offsetX, (getHeight() - height * scaleY) / 2);
         canvas.scale(scaleX, scaleY);
         if (retroTripActive()) {
             long now = SystemClock.uptimeMillis();
@@ -437,22 +452,25 @@ final class DashboardView extends FrameLayout {
     private void drawSpeed(Canvas canvas, float centre, float baseline, float cardWidth) {
         float numberSize = landscape ? 160 : 131;
         float unitSize = landscape ? 23 : 18;
-        final float gap = 9;
+        final float gap = 9, padding = 13;
         paint.setTypeface(unitFont);
         paint.setTextSize(unitSize);
-        float unitWidth = paint.measureText("km/h");
+        float unitX = centre + cardWidth / 2f - padding - paint.measureText("km/h");
         paint.setTypeface(numberFont);
         paint.setTextSize(numberSize);
-        float numberWidth = paint.measureText(speed);
-        float available = cardWidth - 26 - gap - unitWidth;
-        if (numberWidth > available && available > 0) {
-            numberSize *= available / numberWidth;
+        android.graphics.Rect ink = speedInk;
+        paint.getTextBounds(speed, 0, speed.length(), ink);
+        float available = 2 * (unitX - gap - centre);
+        if (ink.width() > available && available > 0) {
+            numberSize *= available / ink.width();
             paint.setTextSize(numberSize);
-            numberWidth = paint.measureText(speed);
+            paint.getTextBounds(speed, 0, speed.length(), ink);
         }
-        float left = centre - (numberWidth + gap + unitWidth) / 2;
-        text(canvas, speed, left, baseline, numberSize, classicColor(WHITE, p -> p.speedColor), numberFont, Paint.Align.LEFT);
-        text(canvas, "km/h", left + numberWidth + gap, baseline, unitSize, classicColor(ORANGE, p -> p.accent), unitFont, Paint.Align.LEFT);
+        // Centre the digits optically. The unit stays in its own fixed slot.
+        text(canvas, speed, centre - (ink.left + ink.right) / 2f, baseline, numberSize,
+                classicColor(WHITE, p -> p.speedColor), numberFont, Paint.Align.LEFT);
+        text(canvas, "km/h", unitX, baseline, unitSize, classicColor(ORANGE, p -> p.accent),
+                unitFont, Paint.Align.LEFT);
     }
 
     private void readout(Canvas canvas, Drawable icon, int colour, String value, String unit, float x, float y) {

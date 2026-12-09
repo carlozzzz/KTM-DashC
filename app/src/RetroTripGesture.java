@@ -1,7 +1,6 @@
 package it.antoniogiudice.ktm690dash;
 
 import android.os.SystemClock;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
@@ -106,14 +105,14 @@ final class RetroTripGesture implements View.OnTouchListener {
         if (pulse == 3) {
             finishReset(view);
         } else {
-            if (pulse != 0) view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+            if (pulse != 0) HoldAction.pulse(view);
             postNext(view);
         }
     }
 
     private void finishReset(View view) {
         cancel();
-        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+        HoldAction.pulse(view);
         reset.run();
     }
 }

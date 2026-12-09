@@ -396,9 +396,6 @@ public final class MainActivity extends Activity {
         page.addView(actions, toolbarParams);
         builtDashboard.setOnRetroChanged(retro -> {
             if (retroTripGesture != null) retroTripGesture.cancel();
-            obdControl.setRetro7(retro);
-            appShortcuts.setRetro7(retro);
-            connect.setTag(null);
             render();
         });
         render();
@@ -537,7 +534,7 @@ public final class MainActivity extends Activity {
             maintenanceEntry(power,"KTM Deep Standby","Risparmio energetico senza alimentazione",this::showStandbySettings);
             maintenanceEntry(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
         }
-        maintenanceEntry(power,"Backup statistiche","Esporta o ripristina viaggi e contatori",this::showStatsBackup);
+        maintenanceEntry(power,"Backup generale","Statistiche, temi personali e impostazioni Spie",this::showStatsBackup);
         maintenanceEntry(androidGroup,"Bluetooth","Impostazioni e adattatore OBD",this::openBluetoothSettings);
         maintenanceEntry(androidGroup,"Wi-Fi","Reti e connessione",() -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
         maintenanceEntry(androidGroup,"Impostazioni Android","Apri le impostazioni del telefono",() -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
@@ -740,8 +737,10 @@ public final class MainActivity extends Activity {
     }
 
     private void showStatsBackup() {
-        new AlertDialog.Builder(this).setTitle("Backup statistiche")
-                .setMessage("Salva Trip 1 e 2, ultimo viaggio e totale storico in un file da conservare anche dopo la disinstallazione. Non include impostazioni e log OBD.")
+        new AlertDialog.Builder(this).setTitle("Backup generale")
+                .setMessage("Salva Trip, statistiche, temi personali e tema attivo, spie e intervalli OBD. "
+                        + "Non include i log OBD o le impostazioni del telefono. "
+                        + "Puoi ripristinare anche i vecchi backup delle sole statistiche.")
                 .setPositiveButton("Esporta backup", (d, w) -> openBackupFile(true))
                 .setNeutralButton("Ripristina backup", (d, w) -> openBackupFile(false))
                 .setNegativeButton("Chiudi", null).show();
@@ -758,7 +757,7 @@ public final class MainActivity extends Activity {
         if (save) {
             String date = new java.text.SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.ROOT)
                     .format(new java.util.Date());
-            intent.putExtra(Intent.EXTRA_TITLE, "DashOS-statistiche-" + date + ".json");
+            intent.putExtra(Intent.EXTRA_TITLE, "DashOS-backup-" + date + ".json");
         }
         try {
             startActivityForResult(intent, save ? EXPORT_STATS : IMPORT_STATS);
@@ -785,28 +784,34 @@ public final class MainActivity extends Activity {
         if (resultCode != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         boolean save = requestCode == EXPORT_STATS;
-        StatsBackup snapshot = save ? statsSnapshot() : null;
+        StatsBackup snapshot = save ? fullSnapshot() : null;
         new Thread(() -> {
             try {
                 if (save) {
                     snapshot.write(getContentResolver(), uri);
-                    ui.post(() -> backupResult("Backup delle statistiche salvato."));
+                    ui.post(() -> backupResult("Backup generale salvato."));
                 } else {
                     StatsBackup backup = StatsBackup.read(getContentResolver(), uri);
                     ui.post(() -> confirmStatsRestore(backup));
                 }
             } catch (IOException | JSONException | SecurityException error) {
-                Log.w(DeepStandby.TAG, "Backup statistiche: operazione non completata", error);
+                Log.w(DeepStandby.TAG, "Backup generale: operazione non completata", error);
                 ui.post(() -> backupResult(save ? "Impossibile salvare il backup."
                         : "File non leggibile o incompatibile. Nessun dato modificato."));
             }
         }, "DashOS-backup").start();
     }
 
+    private StatsBackup fullSnapshot() {
+        return statsSnapshot().withSettings(ThemeStore.snapshot(this), pollIntervals, warningLamps);
+    }
+
     private void confirmStatsRestore(StatsBackup backup) {
         if (isFinishing() || isDestroyed()) return;
-        new AlertDialog.Builder(this).setTitle("Ripristina statistiche?")
-                .setMessage("Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico gi? presenti."
+        new AlertDialog.Builder(this).setTitle(backup.full() ? "Ripristina backup generale?" : "Ripristina statistiche?")
+                .setMessage((backup.full()
+                        ? "Sostituisce Trip, statistiche, temi personali e attivo, impostazioni Spie e intervalli OBD presenti."
+                        : "Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico. Temi e impostazioni non cambiano.")
                         + "\n\nTrip 1: " + decimal(backup.trip1) + " km"
                         + "\nTrip 2: " + decimal(backup.trip2) + " km"
                         + "\nTotale storico: " + decimal(backup.total.kilometres) + " km")
@@ -817,28 +822,38 @@ public final class MainActivity extends Activity {
                         return;
                     }
                     SharedPreferences preferences = getPreferences(MODE_PRIVATE);
-                    StatsBackup previous = statsSnapshot();
+                    StatsBackup previous = backup.full() ? fullSnapshot() : statsSnapshot();
                     SharedPreferences.Editor editor = preferences.edit();
                     backup.store(editor, rideHistory);
-                    if (!editor.commit()) {
+                    boolean stored = editor.commit();
+                    if (stored && backup.full()) stored = ThemeStore.restore(this, backup.themes);
+                    if (!stored) {
                         SharedPreferences.Editor rollback = preferences.edit();
                         previous.store(rollback, rideHistory);
-                        rollback.apply();
-                        backupResult("Salvataggio non riuscito. Ripristino annullato.");
+                        boolean rolledBack = rollback.commit();
+                        if (backup.full()) rolledBack = ThemeStore.restore(this, previous.themes) && rolledBack;
+                        backupResult(rolledBack ? "Salvataggio non riuscito. Ripristino annullato."
+                                : "Salvataggio non riuscito. Controlla i dati prima di riprovare.");
                         return;
+                    }
+                    if (backup.full()) {
+                        warningLamps = backup.lamps;
+                        pollIntervals = backup.intervals;
+                        ThemeStore.load(this, dashboard);
                     }
                     ride = new RideStats.Recorder();
                     rideTrips[0] = new TripMeter(backup.trip1);
                     rideTrips[1] = new TripMeter(backup.trip2);
                     selectedTrip = backup.selected;
                     render();
-                    backupResult("Statistiche e Trip ripristinati.");
+                    backupResult(backup.full() ? "Statistiche, temi e impostazioni Spie ripristinati."
+                            : "Statistiche e Trip ripristinati.");
                 }).show();
     }
 
     private void backupResult(String message) {
         if (!isFinishing() && !isDestroyed())
-            new AlertDialog.Builder(this).setTitle("Backup statistiche").setMessage(message)
+            new AlertDialog.Builder(this).setTitle("Backup generale").setMessage(message)
                     .setPositiveButton("OK", null).show();
     }
 
@@ -988,7 +1003,7 @@ public final class MainActivity extends Activity {
 
     private void showStats() {
         RideStats last=demo?new RideStats(128.4,8_520_000,112):rideHistory.last();
-        RideStats total=demo?new RideStats(2486.7,176_160_000,137):rideHistory.total();
+        RideStats total=demo?new RideStats(2486.7,176_160_000,150):rideHistory.total();
         LinearLayout left=panels.stack(),right=panels.stack(),body=panels.stack();
         panels.addCard(left,statsCard("Ultimo viaggio",last));
         panels.addCard(right,statsCard("Totale storico",total));
@@ -1468,16 +1483,15 @@ public final class MainActivity extends Activity {
     private void simulate() {
         long now = SystemClock.elapsedRealtime();
         double seconds = (now - demoStart) / 1000.0;
-        double wave = (1 + Math.sin(seconds * 0.7)) / 2;
-        int gear = (int)(seconds / 3) % 7;
-        putDemo(Metric.GEAR, gear, now);
-        putDemo(Metric.SPEED, gear == 0 ? 0 : 9 * gear + 4 * gear * wave, now);
-        putDemo(Metric.RPM, 1450 + 4600 * wave, now);
+        DemoDrive.Sample sample = DemoDrive.sample(seconds);
+        putDemo(Metric.GEAR, sample.gear, now);
+        putDemo(Metric.SPEED, sample.speed, now);
+        putDemo(Metric.RPM, sample.rpm, now);
         int phase = (int) (seconds / 8) % 4;
         putDemo(Metric.COOLANT, phase == 0 ? 65 : phase == 3 ? 102 : 86, now);
         putDemo(Metric.INTAKE, phase == 0 ? 12 : phase == 1 ? 20 : phase == 2 ? 24 : 31, now);
-        putDemo(Metric.THROTTLE, 4 + 63 * wave, now);
-        putDemo(Metric.VOLTAGE, 13.8 + 0.3 * wave, now);
+        putDemo(Metric.THROTTLE, sample.throttle, now);
+        putDemo(Metric.VOLTAGE, 13.8 + 0.3 * sample.load, now);
     }
 
     private void putDemo(Metric metric, double value, long now) {
@@ -1497,11 +1511,8 @@ public final class MainActivity extends Activity {
         }
         if (!Boolean.valueOf(obdConnected).equals(connect.getTag())) {
             connect.setTag(obdConnected);
-            ((ObdHoldButton) connect).setConnected(obdConnected);
-            if (!dashboard.retroTripActive()) {
-                connect.setColorFilter(obdConnected ? BLACK : PEARL);
-                connect.setBackground(actionBackground(obdConnected ? ORANGE : GRAY));
-            }
+            connect.setColorFilter(obdConnected ? BLACK : PEARL);
+            connect.setBackground(actionBackground(obdConnected ? ORANGE : GRAY));
         }
         long now = SystemClock.elapsedRealtime();
         Double voltage = freshValue(Metric.VOLTAGE, now);

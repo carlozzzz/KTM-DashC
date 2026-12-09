@@ -36,7 +36,7 @@ final class ThemeProfile {
         speedSize = 141; gearSize = 94; segments = 36; lean = 12;
     }
 
-    private ThemeProfile(JSONObject json, boolean validateContrast) throws JSONException {
+    private ThemeProfile(JSONObject json) throws JSONException {
         keys(json, "schema", "name", "tachometer", "colors", "layout", "style");
         if (number(json, "schema", 0, 0, 100) != 1) throw new JSONException("Versione del tema non supportata.");
         name = exactString(json, "name").trim();
@@ -60,8 +60,6 @@ final class ThemeProfile {
         gear = color(c, "gear", base.gear);
         track = color(c, "track", base.track);
         speedColor = color(c, "speed", SPEED_WHITE);
-        if (validateContrast && !hasReadableContrast())
-            throw new JSONException("Contrasto insufficiente: usa pannelli scuri e cifre pi\u00f9 chiare.");
         JSONObject l = json.has("layout") ? json.getJSONObject("layout") : new JSONObject();
         keys(l, "speedX", "rpmX", "gearX", "speedSize", "gearSize", "segments", "lean");
         speedX = number(l, "speedX", RELIEF.speedX, 433, 477);
@@ -74,7 +72,7 @@ final class ThemeProfile {
     }
 
     static ThemeProfile parse(JSONObject json) throws JSONException {
-        return new ThemeProfile(json, true);
+        return new ThemeProfile(json);
     }
 
     int[] palette() {
