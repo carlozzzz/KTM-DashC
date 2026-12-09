@@ -79,6 +79,7 @@ public final class MainActivity extends Activity {
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final EnumMap<Metric, Reading> readings = new EnumMap<>(Metric.class);
+    private volatile int warningLamps = WarningLamps.DEFAULTS;
     private static final String[] TRIP_KEYS = {"trip", "trip_2"};
     private final TripMeter[] demoTrips = {new TripMeter(0), new TripMeter(0)};
     private final TripMeter[] rideTrips = new TripMeter[TRIP_KEYS.length];
@@ -152,6 +153,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        warningLamps = getPreferences(MODE_PRIVATE).getInt("warning_lamps", WarningLamps.DEFAULTS);
         standby = new DeepStandby(this);
         returnButton = new DashboardReturnButton(this, this::returnFromShortcut);
         SharedPreferences preferences = getPreferences(MODE_PRIVATE);
@@ -395,7 +397,7 @@ public final class MainActivity extends Activity {
         } catch (ActivityNotFoundException | SecurityException unavailable) {
             shortcutActive = false;
             appShortcuts.refresh();
-            showMessage("Questa app non è disponibile.");
+            showMessage("Questa app non � disponibile.");
         }
     }
 
@@ -457,7 +459,8 @@ public final class MainActivity extends Activity {
         if (!stock) entries.put("Apri launcher originale", this::openOriginalHome);
         entries.put("Ripristina dashboard", this::restoreImmersive);
         entries.put("Backup statistiche", this::showStatsBackup);
-        entries.put(demo ? "Esci dalla demo" : "Modalità demo", this::toggleDemo);
+        entries.put("Spie", this::showWarningLamps);
+        entries.put(demo ? "Esci dalla demo" : "Modalit� demo", this::toggleDemo);
         if (!stock) entries.put("Cerca aggiornamenti", () -> {
             if (dashUpdates == null) dashUpdates = new DashUpdates(this);
             dashUpdates.check();
@@ -474,6 +477,40 @@ public final class MainActivity extends Activity {
         maintenanceMenu.show();
     }
 
+    private void showWarningLamps() {
+        android.widget.LinearLayout content = new android.widget.LinearLayout(this);
+        content.setOrientation(android.widget.LinearLayout.VERTICAL);
+        content.setPadding(dp(24), dp(4), dp(24), dp(12));
+        addLampToggle(content, "Motore", WarningLamps.ENGINE, Metric.MIL);
+        addLampToggle(content, "Cavalletto", WarningLamps.SIDESTAND, Metric.SIDESTAND);
+        addLampToggle(content, "Riserva benzina", WarningLamps.FUEL, null);
+        TextView note = new TextView(this);
+        note.setTextSize(13);
+        note.setPadding(0, dp(10), 0, 0);
+        note.setText("Alcune spie, soprattutto quella del cavalletto, possono rallentare "
+                + "l'aggiornamento di marcia, giri e velocit�. Le impostazioni non influiscono "
+                + "sulle spie originali della moto. La lettura della riserva sulla KTM � ancora da verificare.");
+        content.addView(note);
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(content);
+        new AlertDialog.Builder(this).setTitle("Spie").setView(scroll)
+                .setPositiveButton("Chiudi", null).show();
+    }
+
+    private void addLampToggle(android.widget.LinearLayout content, String label, int bit, Metric metric) {
+        android.widget.Switch toggle = new android.widget.Switch(this);
+        toggle.setText(label);
+        toggle.setMinHeight(dp(48));
+        toggle.setChecked(WarningLamps.enabled(warningLamps, bit));
+        toggle.setOnCheckedChangeListener((button, checked) -> {
+            warningLamps = checked ? warningLamps | bit : warningLamps & ~bit;
+            getPreferences(MODE_PRIVATE).edit().putInt("warning_lamps", warningLamps).apply();
+            if (metric != null) readings.remove(metric);
+            render();
+        });
+        content.addView(toggle);
+    }
+
     private void showBixbySettings() {
         AccessibilityManager manager = getSystemService(AccessibilityManager.class);
         ComponentName service = new ComponentName(this, BixbySwitchService.class);
@@ -486,14 +523,14 @@ public final class MainActivity extends Activity {
             }
         }
         String message = enabled
-                ? "Il servizio Bixby è abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
-                : "Il servizio Bixby è disabilitato. Nelle impostazioni di accessibilità, abilita «DashOS · Tasto Bixby».";
+                ? "Il servizio Bixby � abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
+                : "Il servizio Bixby � disabilitato. Nelle impostazioni di accessibilit�, abilita �DashOS � Tasto Bixby�.";
         new AlertDialog.Builder(this).setTitle("Tasto Bixby").setMessage(message)
-                .setPositiveButton("Accessibilità", (d, w) -> {
+                .setPositiveButton("Accessibilit�", (d, w) -> {
                     try {
                         startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
                     } catch (ActivityNotFoundException unavailable) {
-                        showMessage("Impostazioni di accessibilità non disponibili.");
+                        showMessage("Impostazioni di accessibilit� non disponibili.");
                     }
                 })
                 .setNegativeButton("Chiudi", null).show();
@@ -523,7 +560,7 @@ public final class MainActivity extends Activity {
         try {
             startActivityForResult(intent, save ? EXPORT_STATS : IMPORT_STATS);
         } catch (ActivityNotFoundException error) {
-            backupResult("Il selettore di file non è disponibile.");
+            backupResult("Il selettore di file non � disponibile.");
         }
     }
 
@@ -565,14 +602,14 @@ public final class MainActivity extends Activity {
     private void confirmStatsRestore(StatsBackup backup) {
         if (isFinishing() || isDestroyed()) return;
         new AlertDialog.Builder(this).setTitle("Ripristina statistiche?")
-                .setMessage("Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico già presenti."
+                .setMessage("Sostituisce Trip 1, Trip 2, ultimo viaggio e totale storico gi� presenti."
                         + "\n\nTrip 1: " + decimal(backup.trip1) + " km"
                         + "\nTrip 2: " + decimal(backup.trip2) + " km"
                         + "\nTotale storico: " + decimal(backup.total.kilometres) + " km")
                 .setNegativeButton("Annulla", null)
                 .setPositiveButton("Ripristina", (d, w) -> {
                     if (demo || (current != null && current.socketConnected) || ride.snapshot().available()) {
-                        backupResult("Concludi il viaggio e disconnetti l’OBD prima di ripristinare.");
+                        backupResult("Concludi il viaggio e disconnetti l'OBD prima di ripristinare.");
                         return;
                     }
                     SharedPreferences preferences = getPreferences(MODE_PRIVATE);
@@ -710,16 +747,16 @@ public final class MainActivity extends Activity {
         if (lampDialog == null) return;
         boolean fresh = lampFrame != null && current != null
                 && SystemClock.elapsedRealtime() - lampAt <= 3000;
-        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 · cambia");
+        lampByteButton.setText("Byte " + (lampByte + 1) + " / 8 � cambia");
         String state = fresh ? "Messaggi ricevuti: " + lampCount
-                : "Nessun dato CAN recente. Attendi con l’OBD collegato.";
+                : "Nessun dato CAN recente. Attendi con l'OBD collegato.";
         if (!obdTrace.active()) state += "\nRegistro interrotto.";
-        lampStatus.setText("Solo da fermo. Nessuna spia è ancora associata a un comando.\n" + state);
-        lampRaw.setText(fresh ? lampFrame.raw() : "CAN 129: —");
+        lampStatus.setText("Solo da fermo. Nessuna spia � ancora associata a un comando.\n" + state);
+        lampRaw.setText(fresh ? lampFrame.raw() : "CAN 129: -");
         for (int i = 0; i < lampCells.length; i++) {
             boolean on = fresh && lampFrame.on(lampByte, i);
-            String label = lampByte == 0 && i == 3 ? "Spia 4 · Frizione" : "Spia " + (lampByte * 8 + i + 1);
-            lampCells[i].setText(label + "\n" + (!fresh ? "—" : on ? "ON" : "OFF"));
+            String label = lampByte == 0 && i == 3 ? "Spia 4 � Frizione" : "Spia " + (lampByte * 8 + i + 1);
+            lampCells[i].setText(label + "\n" + (!fresh ? "-" : on ? "ON" : "OFF"));
             lampCells[i].setTextColor(on ? ORANGE : GRAY);
         }
     }
@@ -738,7 +775,7 @@ public final class MainActivity extends Activity {
         try {
             version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (PackageManager.NameNotFoundException unavailable) {
-            version = "—";
+            version = "-";
         }
         new AlertDialog.Builder(this).setTitle("KTM DashOS")
                 .setMessage("Versione " + version + "\n" + getString(R.string.release_date))
@@ -752,8 +789,8 @@ public final class MainActivity extends Activity {
         table.setPadding(dp(18), dp(6), dp(18), 0);
         for (int col = 0; col < 3; col++) table.setColumnStretchable(col, true);
         addStatsRow(table, "Dato", "Ultimo viaggio", "Totale storico", true);
-        addStatsRow(table, "Velocità max", speedStat(last, true), speedStat(total, true), false);
-        addStatsRow(table, "Velocità media", speedStat(last, false), speedStat(total, false), false);
+        addStatsRow(table, "Velocit� max", speedStat(last, true), speedStat(total, true), false);
+        addStatsRow(table, "Velocit� media", speedStat(last, false), speedStat(total, false), false);
         addStatsRow(table, "Distanza", distanceStat(last), distanceStat(total), false);
         addStatsRow(table, "Durata", durationStat(last), durationStat(total), false);
         TextView note = text(demo ? "Dati simulati"
@@ -784,16 +821,16 @@ public final class MainActivity extends Activity {
     }
 
     private static String speedStat(RideStats stats, boolean maximum) {
-        if (!stats.available()) return "—";
+        if (!stats.available()) return "-";
         return (maximum ? Long.toString(Math.round(stats.topSpeed)) : decimal(stats.averageSpeed())) + " km/h";
     }
 
     private static String distanceStat(RideStats stats) {
-        return stats.available() ? String.format(Locale.ITALY, "%,.1f km", stats.kilometres) : "—";
+        return stats.available() ? String.format(Locale.ITALY, "%,.1f km", stats.kilometres) : "-";
     }
 
     private static String durationStat(RideStats stats) {
-        if (!stats.available()) return "—";
+        if (!stats.available()) return "-";
         long seconds = stats.durationMs / 1000;
         if (seconds < 3600) return (seconds / 60) + " min " + (seconds % 60) + " s";
         return (seconds / 3600) + " h " + (seconds / 60 % 60) + " min";
@@ -822,7 +859,7 @@ public final class MainActivity extends Activity {
                         case 2: standby.setPaused(!standby.paused()); break;
                         case 3:
                             if (setup != null) showMessage(setup);
-                            else if (PowerMonitor.plugState(this) != 0) showMessage("Scollega l’alimentazione per entrare in standby.");
+                            else if (PowerMonitor.plugState(this) != 0) showMessage("Scollega l'alimentazione per entrare in standby.");
                             else if (!standby.enter()) showMessage("Ingresso in standby interrotto. Consulta la diagnostica.");
                             break;
                         case 4: showStandbyDiagnostics(setup); break;
@@ -834,7 +871,7 @@ public final class MainActivity extends Activity {
                                     shutdown::setTimerMinutes);
                             break;
                         case 8:
-                            editShutdownValue("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se è in Deep Standby, con schermo spento e senza alimentazione.",
+                            editShutdownValue("Soglia batteria in standby", "Percentuale. Sotto questa soglia il Galaxy si spegne se � in Deep Standby, con schermo spento e senza alimentazione.",
                                     shutdown.lowBatteryPercent(), ShutdownSettings.MIN_PERCENT, ShutdownSettings.MAX_PERCENT,
                                     shutdown::setLowBatteryPercent);
                             break;
@@ -877,7 +914,7 @@ public final class MainActivity extends Activity {
         } else {
             new AlertDialog.Builder(this).setTitle("Arresta le app in standby")
                     .setMessage("Lo standby chiude le app installate dall'utente, inclusa la navigazione. "
-                            + "Android annulla le attività pianificate delle app arrestate. "
+                            + "Android annulla le attivit� pianificate delle app arrestate. "
                             + "Dopo il risveglio, riapri le app che ti servono.")
                     .setNegativeButton("Annulla", null)
                     .setPositiveButton("Attiva", (dialog, button) -> standby.setStopAppsEnabled(true))
@@ -890,7 +927,7 @@ public final class MainActivity extends Activity {
         input.setInputType(InputType.TYPE_CLASS_NUMBER);
         input.setText(Integer.toString(standby.delay()));
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Ritardo in secondi (10–3600)")
+                .setTitle("Ritardo in secondi (10-3600)")
                 .setView(input)
                 .setNegativeButton("Annulla", null)
                 .setPositiveButton("Salva", null)
@@ -914,19 +951,19 @@ public final class MainActivity extends Activity {
         if (!standby.lastIssue().isEmpty()) message += "\n" + standby.lastIssue();
         if (!standby.lastAppStop().isEmpty()) message += "\n" + standby.lastAppStop();
         if (!WiredRadios.canChangeAirplane(this)) {
-            message += "\nModalità aereo automatica indisponibile su questa ROM.";
+            message += "\nModalit� aereo automatica indisponibile su questa ROM.";
         }
         showMessage(message);
     }
 
     private String formatStandbyDate(long time) {
-        return time == 0 ? "—" : java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(time));
+        return time == 0 ? "-" : java.text.DateFormat.getDateTimeInstance().format(new java.util.Date(time));
     }
 
     private void configureStandby() {
         String setup = standby.unavailable();
         if (setup == null) {
-            showMessage("KTM Deep Standby è pronto.");
+            showMessage("KTM Deep Standby � pronto.");
         } else if (setup.equals("Autorizza lo spegnimento del display.")) {
             startActivityForResult(new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, standby.adminComponent())
@@ -934,7 +971,7 @@ public final class MainActivity extends Activity {
         } else if (Build.VERSION.SDK_INT >= 31 && setup.equals("Autorizza sveglie e promemoria.")) {
             startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,
                     Uri.parse("package:" + getPackageName())));
-        } else if (setup.equals("Autorizza l’accesso ai dispositivi nelle vicinanze.")) {
+        } else if (setup.equals("Autorizza l'accesso ai dispositivi nelle vicinanze.")) {
             requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 43);
         } else showMessage(setup);
     }
@@ -1020,7 +1057,7 @@ public final class MainActivity extends Activity {
         if (request != PERMISSION) return;
         if (result.length > 0 && result[0] == PackageManager.PERMISSION_GRANTED) {
             chooseAdapter();
-        } else showMessage("Consenti l’accesso ai dispositivi nelle vicinanze per collegare l’OBD.");
+        } else showMessage("Consenti l'accesso ai dispositivi nelle vicinanze per collegare l'OBD.");
     }
 
     private void chooseAdapter() {
@@ -1030,19 +1067,19 @@ public final class MainActivity extends Activity {
             return;
         }
         if (!adapter.isEnabled()) {
-            showBluetoothSettings("Attiva il Bluetooth e associa l’adattatore OBD.");
+            showBluetoothSettings("Attiva il Bluetooth e associa l'adattatore OBD.");
             return;
         }
 
         ArrayList<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
         devices.removeIf(device -> device.getType() == BluetoothDevice.DEVICE_TYPE_LE);
         if (devices.isEmpty()) {
-            showBluetoothSettings("Associa prima l’adattatore Bluetooth Classic nelle impostazioni Android.");
+            showBluetoothSettings("Associa prima l'adattatore Bluetooth Classic nelle impostazioni Android.");
             return;
         }
         devices.sort(Comparator.comparing(MainActivity::deviceName, String.CASE_INSENSITIVE_ORDER));
         String[] choices = devices.stream()
-                .map(device -> deviceName(device) + " · " + device.getAddress())
+                .map(device -> deviceName(device) + " � " + device.getAddress())
                 .toArray(String[]::new);
         new AlertDialog.Builder(this)
                 .setTitle("Adattatore OBD associato")
@@ -1081,7 +1118,7 @@ public final class MainActivity extends Activity {
         stopSession();
         Connection session = new Connection(device);
         current = session;
-        message = "Collegamento Bluetooth…";
+        message = "Collegamento Bluetooth.";
         readings.clear();
         session.worker.start();
         ui.postDelayed(() -> {
@@ -1148,9 +1185,12 @@ public final class MainActivity extends Activity {
                         long timestamp = SystemClock.elapsedRealtime();
                         ui.post(() -> {
                             if (current != Connection.this) return;
+                            if (metric == Metric.MIL && !WarningLamps.enabled(warningLamps, WarningLamps.ENGINE)
+                                    || metric == Metric.SIDESTAND && !WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND)) return;
                             readings.put(metric, new Reading(value, source, timestamp));
                             if (metric == Metric.SPEED) recordSpeed(Connection.this, value, timestamp);
-                            if (metric == Metric.RPM || metric == Metric.SPEED) render();
+                            if (metric == Metric.RPM || metric == Metric.SPEED
+                                    || metric == Metric.MIL || metric == Metric.SIDESTAND) render();
                         });
                     }
 
@@ -1174,13 +1214,13 @@ public final class MainActivity extends Activity {
                             render();
                         });
                     }
-                }, obdTrace, fastReplyBlocked).run();
+                }, obdTrace, fastReplyBlocked, () -> warningLamps).run();
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
             } catch (IOException | SecurityException error) {
                 obdTrace.event("CONNECTION_ERROR " + error.getClass().getSimpleName());
                 String reason = socketConnected ? error.getMessage()
-                        : "Collegamento fallito. Verifica l’adattatore Bluetooth Classic.";
+                        : "Collegamento fallito. Verifica l'adattatore Bluetooth Classic.";
                 ui.post(() -> {
                     if (current != this) return;
                     stopSession();
@@ -1214,7 +1254,7 @@ public final class MainActivity extends Activity {
             demo = true;
             for (TripMeter trip : demoTrips) trip.reset();
             demoStart = SystemClock.elapsedRealtime();
-            message = "Demo · dati simulati";
+            message = "Demo � dati simulati";
             simulate();
         } else connectSavedAdapter();
         render();
@@ -1259,6 +1299,7 @@ public final class MainActivity extends Activity {
         Double voltage = freshValue(Metric.VOLTAGE, now);
         Double rpm = freshValue(Metric.RPM, now);
         Double mil = freshValue(Metric.MIL, now);
+        Double stand = freshValue(Metric.SIDESTAND, now);
         boolean adapterVoltage = voltage != null && !"V".equals(readings.get(Metric.VOLTAGE).source);
         int demoPhase = demo ? (int) (((now - demoStart) / 8000) % 4) : 0;
         String time = android.text.format.DateFormat.getTimeFormat(this)
@@ -1267,7 +1308,8 @@ public final class MainActivity extends Activity {
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
                 demo ? Boolean.valueOf(demoPhase == 3) : Telemetry.engineLamp(obdConnected, rpm, mil),
-                demo ? demoPhase == 3 : null,
+                demo ? Boolean.valueOf(demoPhase == 2) : stand == null ? null : Boolean.valueOf(stand > 0),
+                demo ? Boolean.valueOf(demoPhase == 3) : null, warningLamps,
                 decimal((demo ? demoTrips : rideTrips)[selectedTrip].kilometres()),
                 time, selectedTrip + 1);
     }
@@ -1277,6 +1319,7 @@ public final class MainActivity extends Activity {
         if (metric == Metric.GEAR) return reading != null
                 && Telemetry.gearFresh(demo || obdConnected, now - reading.time) ? reading.value : null;
         long expiry = metric == Metric.MIL ? 8500
+                : metric == Metric.SIDESTAND ? PollSchedule.STAND_FRESH_MS
                 : metric == Metric.THROTTLE || metric == Metric.COOLANT
                 || metric == Metric.VOLTAGE || metric == Metric.INTAKE ? 7500 : 3500;
         return reading == null || now - reading.time > expiry ? null : reading.value;
@@ -1284,7 +1327,7 @@ public final class MainActivity extends Activity {
 
     private String display(Metric metric, long now) {
         Double value = freshValue(metric, now);
-        if (value == null) return "—";
+        if (value == null) return "-";
         if (metric == Metric.GEAR && value == 0) return "N";
         if (metric == Metric.VOLTAGE) return decimal(value);
         return Long.toString(Math.round(value));

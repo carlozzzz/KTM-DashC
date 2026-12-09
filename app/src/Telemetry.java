@@ -7,13 +7,14 @@ import java.util.regex.Pattern;
 final class Telemetry {
     enum Metric {
         RPM(0x0C, "Giri motore", "giri/min"),
-        SPEED(0x0D, "Velocità", "km/h"),
-        COOLANT(0x05, "Liquido", "°C"),
+        SPEED(0x0D, "Velocit�", "km/h"),
+        COOLANT(0x05, "Liquido", "�C"),
         VOLTAGE(0x42, "Tensione ECU", "V"),
         THROTTLE(0x11, "Farfalla", "%"),
-        INTAKE(0x0F, "Aria aspirata", "°C"),
+        INTAKE(0x0F, "Aria aspirata", "�C"),
         MIL(0x01, "Spia motore", ""),
-        GEAR(-1, "Marcia", "");
+        GEAR(-1, "Marcia", ""),
+        SIDESTAND(-1, "Cavalletto", "");
 
         final int pid;
         final String label;

@@ -5,6 +5,8 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.function.Function;
+import java.util.function.IntSupplier;
 import static it.antoniogiudice.ktm690dash.Telemetry.Metric;
 
 final class ObdSession {
@@ -22,6 +24,9 @@ final class ObdSession {
     private final long[] pauseUntil = new long[Metric.values().length];
     private boolean canMonitor;
     private boolean gearSeen;
+    private boolean canReadStand;
+    private final IntSupplier warningLamps;
+    private long standRetryAt;
     private long lastObdData;
     private long lastZeroSpeed = -1;
     private final SingleReplyTrial rpmTrial = new SingleReplyTrial(0x0C, 2);
@@ -30,6 +35,12 @@ final class ObdSession {
 
     ObdSession(InputStream input, OutputStream output, Listener listener, ObdTrace trace,
                java.util.concurrent.atomic.AtomicBoolean fastReplyBlocked) {
+        this(input, output, listener, trace, fastReplyBlocked, () -> WarningLamps.DEFAULTS);
+    }
+
+    ObdSession(InputStream input, OutputStream output, Listener listener, ObdTrace trace,
+               java.util.concurrent.atomic.AtomicBoolean fastReplyBlocked, IntSupplier warningLamps) {
+        this.warningLamps = warningLamps;
         this.trace = trace;
         this.fastReplyBlocked = fastReplyBlocked;
         this.input = input;
@@ -46,13 +57,14 @@ final class ObdSession {
         requireOk("ATL0");
         requireOk("ATH0");
         requireOk("ATSP0");
-        listener.status("Ricerca della centralina…");
+        listener.status("Ricerca della centralina.");
         String supported = command("0100", 12000);
         if (!supported.toUpperCase(Locale.ROOT).replaceAll("\\s+", "").contains("4100")) {
             throw new IOException("Centralina assente. Controlla il quadro e il cavo a 6 pin.");
         }
         String protocol = command("ATDPN", 1500).trim().toUpperCase(Locale.ROOT);
         canMonitor = protocol.matches("A?[68]");
+        canReadStand = canMonitor;
         lastObdData = now();
         listener.status("Dati in diretta");
         if (!canMonitor) listener.reading(Metric.GEAR, null, "CAN KTM non accessibile");
@@ -62,11 +74,17 @@ final class ObdSession {
             long cycleStarted = now();
             poll(Metric.RPM);
             poll(Metric.SPEED);
-            Metric auxiliary = schedule.next(now(), canMonitor);
+            long scheduledAt = now();
+            int lamps = warningLamps.getAsInt();
+            Metric auxiliary = schedule.next(scheduledAt, canMonitor,
+                    WarningLamps.enabled(lamps, WarningLamps.SIDESTAND)
+                            && canReadStand && scheduledAt >= standRetryAt,
+                    WarningLamps.enabled(lamps, WarningLamps.ENGINE));
             if (auxiliary == Metric.GEAR) monitorGear();
+            else if (auxiliary == Metric.SIDESTAND) monitorStand();
             else if (auxiliary != null) poll(auxiliary);
             if (now() - lastObdData > 4500) {
-                throw new IOException("La centralina non risponde più.");
+                throw new IOException("La centralina non risponde pi�.");
             }
             long wait = PollSchedule.MIN_PAIR_MS - (now() - cycleStarted);
             if (wait > 0) Thread.sleep(wait);
@@ -89,7 +107,7 @@ final class ObdSession {
         }
         if (metric == Metric.VOLTAGE && value == null) {
             value = Telemetry.adapterVoltage(command("ATRV", 1200));
-            source = "V · adattatore";
+            source = "V � adattatore";
         }
         if (metric == Metric.SPEED) lastZeroSpeed = value != null && value == 0 ? now() : -1;
         listener.reading(metric, value, value == null ? "Dato non disponibile" : source);
@@ -139,29 +157,67 @@ final class ObdSession {
     }
 
     private void monitorGear() throws IOException, InterruptedException {
-        if (!ok(command("ATCAF0", 1200)) || !ok(command("ATH1", 1200))
-                || !ok(command("ATCRA129", 1200))) {
-            restoreObd();
+        CanRead<Integer> result = monitorCan("129", row -> {
+            LampFrame frame = LampFrame.parse(row);
+            if (frame != null) listener.frame(frame);
+            return Telemetry.gear(row);
+        });
+        if (!result.supported) {
             canMonitor = false;
-            listener.reading(Metric.GEAR, null, "Adattatore senza filtro CAN");
-            return;
+            listener.reading(Metric.GEAR, null, "Adattatore senza monitor o filtro CAN");
+        } else if (result.value != null) {
+            gearSeen = true;
+            listener.reading(Metric.GEAR, result.value.doubleValue(), "Sensore KTM");
+        } else if (!gearSeen) {
+            listener.reading(Metric.GEAR, null, "Frame CAN non ricevuto");
+        }
+    }
+
+    private void monitorStand() throws IOException, InterruptedException {
+        CanRead<Can540Frame> result = monitorCan("540", Can540Frame::parse);
+        if (!result.supported) {
+            canReadStand = false;
+            listener.reading(Metric.SIDESTAND, null, "Adattatore senza monitor o filtro CAN");
+        } else if (result.value == null) {
+            // Keep the last reading until its UI expiry and avoid repeated empty monitor windows.
+            standRetryAt = now() + 5000;
+        } else {
+            Boolean down = result.value.standDown();
+            listener.reading(Metric.SIDESTAND, down == null ? null : down ? 1.0 : 0.0, "CAN 540");
+        }
+    }
+
+    private static final class CanRead<T> {
+        final boolean supported;
+        final T value;
+
+        CanRead(boolean supported, T value) {
+            this.supported = supported;
+            this.value = value;
+        }
+    }
+
+    private <T> CanRead<T> monitorCan(String id, Function<String, T> decode)
+            throws IOException, InterruptedException {
+        if (!ok(command("ATCAF0", 1200)) || !ok(command("ATH1", 1200))
+                || !ok(command("ATCRA" + id, 1200))) {
+            restoreObd();
+            return new CanRead<>(false, null);
         }
 
         send("ATMA\r");
         long until = now() + 240;
-        Integer gear = null;
+        T value = null;
         boolean promptReceived = false;
         boolean unsupported = false;
-        while (gear == null && !promptReceived) {
-            int ch = readByte(until);
+        while (value == null && !promptReceived) {
+            int ch = readByte(until, false);
             if (ch < 0) break;
             if (ch == '>') {
                 promptReceived = true;
             } else if (ch == '\r' || ch == '\n') {
                 String row = line.toString().trim();
-                LampFrame frame = LampFrame.parse(row);
-                if (frame != null) listener.frame(frame);
-                gear = Telemetry.gear(row);
+                value = decode.apply(row);
                 unsupported |= row.equals("?");
                 line.setLength(0);
             } else if (line.length() < 256) {
@@ -174,16 +230,7 @@ final class ObdSession {
             readReply(1500);
         }
         restoreObd();
-
-        if (unsupported) {
-            canMonitor = false;
-            listener.reading(Metric.GEAR, null, "Adattatore senza monitor CAN");
-        } else if (gear != null) {
-            gearSeen = true;
-            listener.reading(Metric.GEAR, gear.doubleValue(), "Sensore KTM");
-        } else if (!gearSeen) {
-            listener.reading(Metric.GEAR, null, "Frame CAN non ricevuto");
-        }
+        return new CanRead<>(!unsupported, value);
     }
 
     private void restoreObd() throws IOException, InterruptedException {
@@ -194,7 +241,7 @@ final class ObdSession {
 
     private void requireOk(String request) throws IOException, InterruptedException {
         if (!ok(command(request, 1800))) {
-            throw new IOException("Comando non supportato dall’adattatore: " + request);
+            throw new IOException("Comando non supportato dall'adattatore: " + request);
         }
     }
 
@@ -223,7 +270,7 @@ final class ObdSession {
         while (true) {
             int ch = readByte(until);
             if (ch == '>') return response.toString();
-            if (ch < 0) throw new IOException("Nessuna risposta dall’adattatore OBD.");
+            if (ch < 0) throw new IOException("Nessuna risposta dall'adattatore OBD.");
             if (response.length() < 16384) response.append((char) ch);
         }
     }

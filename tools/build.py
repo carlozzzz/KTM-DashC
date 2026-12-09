@@ -58,6 +58,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     default_sdk = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT")
     parser.add_argument("--sdk", type=Path, default=default_sdk)
+    parser.add_argument("--platform", default="android-35")
+    parser.add_argument("--build-tools", default="35.0.0")
     parser.add_argument("--app-id", default=ORIGINAL_ID + ".dev")
     parser.add_argument("--test-only", action="store_true", help="Run tests without signing or assembling an APK.")
     args = parser.parse_args()
@@ -66,8 +68,8 @@ def main():
     if not args.sdk:
         parser.error("Pass --sdk or set ANDROID_HOME to the Android SDK directory.")
     sdk = args.sdk.expanduser().resolve()
-    tools = sdk / "build-tools" / "35.0.0"
-    android = sdk / "platforms" / "android-35" / "android.jar"
+    tools = sdk / "build-tools" / args.build_tools
+    android = sdk / "platforms" / args.platform / "android.jar"
     exe, script = (".exe", ".bat") if os.name == "nt" else ("", "")
     aapt2, zipalign = tools / ("aapt2" + exe), tools / ("zipalign" + exe)
     d8, apksigner = tools / ("d8" + script), tools / ("apksigner" + script)

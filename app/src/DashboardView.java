@@ -39,16 +39,17 @@ final class DashboardView extends FrameLayout {
     private final Button tripButton;
     private final HoldEffect tripHold = new HoldEffect(this);
     private final GearMotion gearMotion = new GearMotion();
-    private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon;
+    private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon, standIcon;
     private Double rpm;
     private final RpmBarMotion rpmBar = new RpmBarMotion();
     private Double throttle;
-    private String speed = "—";
-    private String gear = "—";
+    private String speed = "-";
+    private String gear = "-";
     private Double coolant;
-    private String voltage = "—";
+    private String voltage = "-";
     private Double intake;
-    private Boolean mil, reserve;
+    private Boolean mil, stand, reserve;
+    private int warningLamps = WarningLamps.DEFAULTS;
     private String trip = "0,0";
     private int tripNumber = 1;
     private String clock = "";
@@ -69,6 +70,7 @@ final class DashboardView extends FrameLayout {
         airIcon = context.getDrawable(R.drawable.ic_dash_air).mutate();
         engineIcon = context.getDrawable(R.drawable.ic_dash_engine).mutate();
         fuelIcon = context.getDrawable(R.drawable.ic_dash_fuel).mutate();
+        standIcon = context.getDrawable(R.drawable.ic_dash_stand).mutate();
         setWillNotDraw(false);
         tripButton = new Button(context);
         tripButton.setBackground(null);
@@ -81,7 +83,7 @@ final class DashboardView extends FrameLayout {
 
     void update(Double rpm, Double throttle, String speed, String gear, Double coolant,
                 String voltage, boolean adapterVoltage, Double intake,
-                Boolean mil, Boolean reserve, String trip, String clock,
+                Boolean mil, Boolean stand, Boolean reserve, int warningLamps, String trip, String clock,
                 int tripNumber) {
         this.rpm = rpm;
         rpmBar.update(rpm, SystemClock.uptimeMillis());
@@ -94,16 +96,23 @@ final class DashboardView extends FrameLayout {
         this.adapterVoltage = adapterVoltage;
         this.intake = intake;
         this.mil = mil;
+        this.stand = stand;
         this.reserve = reserve;
+        this.warningLamps = warningLamps;
         this.trip = trip;
         this.tripNumber = tripNumber;
         this.clock = clock;
-        String description = "Velocità " + speed + " km/h. Marcia " + gear
+        String description = "Velocit� " + speed + " km/h. Marcia " + gear
                 + ". Giri motore " + rpmText() + ". Farfalla " + throttleText()
-                + ". Liquido " + degrees(coolant) + " °C. " + voltageLabel() + " " + voltage
-                + " volt. Aria aspirata " + degrees(intake) + " °C. "
-                + state("Spia motore", mil, "accesa", "spenta") + ". "
-                + state("Riserva benzina", reserve, "attiva", "inattiva") + ". Ore " + clock + ".";
+                + ". Liquido " + degrees(coolant) + " �C. " + voltageLabel() + " " + voltage
+                + " volt. Aria aspirata " + degrees(intake) + " �C. "
+                + (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE)
+                        ? state("Spia motore", mil, "accesa", "spenta") + ". " : "")
+                + (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND)
+                        ? state("Cavalletto", stand, "gi�", "su") + ". " : "")
+                + (WarningLamps.enabled(warningLamps, WarningLamps.FUEL)
+                        ? state("Riserva benzina", reserve, "attiva", "inattiva") + ". " : "")
+                + "Ore " + clock + ".";
         if (!description.equals(getContentDescription())) setContentDescription(description);
         String tripDescription = "Trip " + tripNumber + ", " + trip + " km";
         if (!tripDescription.contentEquals(tripButton.getContentDescription() == null
@@ -157,11 +166,11 @@ final class DashboardView extends FrameLayout {
         float first = landscape ? 215 : 22;
         float step = landscape ? 148 : 137;
         float readoutY = landscape ? 20 : 80;
-        readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "°C", first, readoutY);
+        readout(canvas, coolantIcon, temperatureColour(coolant, false), degrees(coolant), "�C", first, readoutY);
         float voltageX = first + step;
-        readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("—") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
+        readout(canvas, batteryIcon, voltage.equals("-") || voltage.equals("-") ? OFF : GREEN, voltage, "V", voltageX, readoutY);
         if (adapterVoltage) text(canvas, "ADATT.", voltageX + 40, readoutY + 43, 10, MUTED, labelFont, Paint.Align.LEFT);
-        readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "°C",
+        readout(canvas, airIcon, temperatureColour(intake, true), degrees(intake), "�C",
                 first + 2 * step, readoutY);
 
         float top = tripTop();
@@ -214,11 +223,19 @@ final class DashboardView extends FrameLayout {
         if (landscape) {
             text(canvas, rpmText(), 26, 174, 37, WHITE, numberFont, Paint.Align.LEFT);
             text(canvas, "giri/min", 27, 199, 16, MUTED, unitFont, Paint.Align.LEFT);
-            lamp(canvas, fuelIcon, reserve, 12, bottom - 96);
-            lamp(canvas, engineIcon, mil, 12, bottom - 48);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.FUEL))
+                lamp(canvas, fuelIcon, reserve, 12, bottom - 96);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE))
+                lamp(canvas, engineIcon, mil, 12, bottom - 48);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND))
+                lamp(canvas, standIcon, stand, 68, bottom - 48);
         } else {
-            lamp(canvas, fuelIcon, reserve, 16, 252);
-            lamp(canvas, engineIcon, mil, 66, 252);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.FUEL))
+                lamp(canvas, fuelIcon, reserve, 16, 252);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.ENGINE))
+                lamp(canvas, engineIcon, mil, 66, 252);
+            if (WarningLamps.enabled(warningLamps, WarningLamps.SIDESTAND))
+                lamp(canvas, standIcon, stand, 116, 252);
             float rpmWidth = text(canvas, rpmText(), 177, 277, 18, MUTED, numberFont, Paint.Align.LEFT);
             text(canvas, "giri/min", 177 + rpmWidth + 4, 277, 18, MUTED, unitFont, Paint.Align.LEFT);
         }
@@ -267,7 +284,7 @@ final class DashboardView extends FrameLayout {
         int colour = Boolean.TRUE.equals(state) ? YELLOW : OFF;
         box(canvas, x, y, x + size, y + 37, 7, SURFACE);
         drawIcon(canvas, icon, colour, x + (size - 33) / 2, y + 4, 33, 27);
-        if (state == null) text(canvas, "–", x + size - 4, y + 33, 10, MUTED, numberFont, Paint.Align.RIGHT);
+        if (state == null) text(canvas, "-", x + size - 4, y + 33, 10, MUTED, numberFont, Paint.Align.RIGHT);
     }
 
     private void drawIcon(Canvas canvas, Drawable icon, int colour, float x, float y, int width, int height) {
@@ -288,7 +305,7 @@ final class DashboardView extends FrameLayout {
     }
 
     private static String degrees(Double temperature) {
-        return temperature == null ? "—" : Long.toString(Math.round(temperature));
+        return temperature == null ? "-" : Long.toString(Math.round(temperature));
     }
 
     private static String state(String label, Boolean value, String on, String off) {
@@ -340,7 +357,7 @@ final class DashboardView extends FrameLayout {
 
     private void drawGearText(Canvas canvas, String label, float centre, float baseline, float size) {
         text(canvas, label, centre, baseline, size,
-                "N".equals(label) ? GREEN : ("-".equals(label) || "—".equals(label)) ? MUTED : AMBER,
+                "N".equals(label) ? GREEN : ("-".equals(label) || "-".equals(label)) ? MUTED : AMBER,
                 numberFont, Paint.Align.CENTER);
     }
 
@@ -366,11 +383,11 @@ final class DashboardView extends FrameLayout {
     }
 
     private String throttleText() {
-        return throttle == null ? "—" : Math.round(throttle) + "%";
+        return throttle == null ? "-" : Math.round(throttle) + "%";
     }
 
     private String rpmText() {
-        return rpm == null ? "—" : Long.toString(Math.round(rpm));
+        return rpm == null ? "-" : Long.toString(Math.round(rpm));
     }
 
     private String voltageLabel() {
