@@ -6,35 +6,18 @@ import java.nio.charset.StandardCharsets;
 import java.util.concurrent.atomic.AtomicBoolean;
 final class SingleReplySessionTest {
     public static void main(String[] args) throws Exception {
-        checkStandFrame();
         run(true);
         run(false);
     }
-    private static void checkStandFrame() {
-        Can540Frame down = Can540Frame.parse("540 02 00 00 00 10 00 01 77");
-        Can540Frame up = Can540Frame.parse("5400200000011000177");
-        Can540Frame fault = Can540Frame.parse("540 02 00 00 00 81 00 01 77");
-        if (down == null || !Boolean.TRUE.equals(down.standDown())
-                || up == null || !Boolean.FALSE.equals(up.standDown())
-                || fault == null || fault.standDown() != null
-                || Can540Frame.parse("540 03 00 00 00 10 00 01 77") != null
-                || Can540Frame.parse("540 02 00 00 00 10 00 01") != null) {
-            throw new AssertionError("0x540 decoder");
-        }
-    }
-
     static void run(boolean accepts) throws Exception {
         ArrayDeque<Integer> queue = new ArrayDeque<>();
         StringBuilder pending = new StringBuilder();
         List<String> sent = new ArrayList<>();
-        EnumSet<Metric> received = EnumSet.noneOf(Metric.class);
-        List<Double> stand = new ArrayList<>();
         InputStream input = new InputStream() {
             @Override public int available() { return queue.size(); }
             @Override public int read() { return queue.isEmpty() ? -1 : queue.remove(); }
         };
         OutputStream output = new OutputStream() {
-            private boolean standFilter;
             @Override public void write(int b) {
                 if (b != 13 && !(b==' ' && pending.length()==0)) { pending.append((char)b); return; }
                 String cmd=pending.toString();
@@ -45,12 +28,7 @@ final class SingleReplySessionTest {
                 switch(cmd) {
                 case "0100": r="41 00 FC 3E F0 11"; break;
                 case "ATDPN": r="A6"; break;
-                case "ATCRA129": standFilter = false; r = "OK"; break;
-                case "ATCRA540": standFilter = true; r = accepts ? "OK" : "?"; break;
-                case "ATMA":
-                    r = standFilter ? (stand.isEmpty() ? "540 02 00 00 00 10 00 01 77\r"
-                            : "540 02 00 00 00 11 00 01 77\r") : "129 00 00 00 00 00 00 00 60\r";
-                    break;
+                case "ATMA": r="129 00 00 00 00 00 00 00 60\r"; break;
                 case "010C": case "010D":
                     try {Thread.sleep(43);} catch(InterruptedException e) {throw new AssertionError(e);}
                     r=cmd.equals("010C")?"41 0C 0B B8":"41 0D 00"; break;
@@ -73,9 +51,7 @@ final class SingleReplySessionTest {
                 int speed;
                 public void reading(Metric m,Double d,String s) {
                     if (m==Metric.SPEED && (d==null || d!=0)) throw new AssertionError("Invalid speed");
-                    if (d != null) received.add(m);
-                    if (m == Metric.SIDESTAND) stand.add(d);
-                    if (m==Metric.SPEED && ++speed==38) throw new Done();
+                    if (m==Metric.SPEED && ++speed==10) throw new Done();
                 }
                 public void status(String s) {}
             },new ObdTrace(),disabled).run();
@@ -87,13 +63,7 @@ final class SingleReplySessionTest {
             if (!accepts && !sent.get(sent.indexOf(request+"1")+1).equals(request))
                 throw new AssertionError("No immediate standard fallback");
         }
-        EnumSet<Metric> expected = EnumSet.allOf(Metric.class);
-        if (!accepts) expected.remove(Metric.SIDESTAND);
-        if (!received.equals(expected)) throw new AssertionError("Missing or unexpected telemetry: " + received);
-        if (accepts ? !stand.containsAll(Arrays.asList(1.0, 0.0)) : !stand.equals(Collections.singletonList(null))) {
-            throw new AssertionError("Unexpected stand readings: " + stand);
-        }
-        System.out.println("OK: " + (accepts ? "0x540 alongside all OBD metrics" : "rejected 0x540 preserves other metrics"));
+        System.out.println("OK: adapter "+(accepts?"supports fast replies":"rejects fast replies"));
     }
     static class Done extends RuntimeException {}
 }

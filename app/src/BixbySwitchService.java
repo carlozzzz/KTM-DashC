@@ -17,9 +17,17 @@ public final class BixbySwitchService extends AccessibilityService {
     @Override public void onAccessibilityEvent(AccessibilityEvent ignored) {}
     @Override public void onInterrupt() {}
 
+    @Override protected void onServiceConnected() {
+        super.onServiceConnected();
+        Log.i(TAG, "Bixby accessibility service connected");
+    }
+
     @Override protected boolean onKeyEvent(KeyEvent event) {
-        if (event.getKeyCode() != KeyEvent.KEYCODE_MENU || event.getScanCode() != BIXBY_SCAN) return false;
-        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) cycle();
+        if (event.getScanCode() != BIXBY_SCAN) return false;
+        if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+            Log.i(TAG, "Bixby pressed, Android key code=" + event.getKeyCode());
+            cycle();
+        }
         return true;
     }
 

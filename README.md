@@ -152,7 +152,7 @@ The dashboard should not be assumed to provide these values unless the correspon
 
 ## Build from source
 
-See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source is based on app version 0.4.30. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
+See [BUILDING.md](BUILDING.md) for SDK requirements, build and test commands, and instructions for forks. The public source is based on app version 0.4.31. The default build creates a separate **KTM DashOS Dev** APK without needing the original ROM or release signing key.
 
 ## Project Scope
 

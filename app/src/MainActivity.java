@@ -1,6 +1,7 @@
 package it.antoniogiudice.ktm690dash;
 
 import android.Manifest;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.KeyguardManager;
@@ -38,6 +39,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
@@ -431,6 +433,7 @@ public final class MainActivity extends Activity {
         boolean stock = isStockBuild();
         java.util.LinkedHashMap<String, Runnable> entries = new java.util.LinkedHashMap<>();
         if (!stock) entries.put("KTM Deep Standby", this::showStandbySettings);
+        if (!stock) entries.put("Tasto Bixby", this::showBixbySettings);
         entries.put("Impostazioni Android", () -> startActivity(new Intent(Settings.ACTION_SETTINGS)));
         entries.put("Bluetooth", this::openBluetoothSettings);
         entries.put("Wi-Fi", () -> startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)));
@@ -453,6 +456,31 @@ public final class MainActivity extends Activity {
                 .create();
         maintenanceMenu.setOnDismissListener(dialog -> maintenanceMenu = null);
         maintenanceMenu.show();
+    }
+
+    private void showBixbySettings() {
+        AccessibilityManager manager = getSystemService(AccessibilityManager.class);
+        ComponentName service = new ComponentName(this, BixbySwitchService.class);
+        boolean enabled = false;
+        for (AccessibilityServiceInfo info :
+                manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)) {
+            if (service.equals(ComponentName.unflattenFromString(info.getId()))) {
+                enabled = true;
+                break;
+            }
+        }
+        String message = enabled
+                ? "Il servizio Bixby è abilitato. Apri OsmAnd o Google Maps e premi Bixby per passare tra le app aperte."
+                : "Il servizio Bixby è disabilitato. Nelle impostazioni di accessibilità, abilita «DashOS · Tasto Bixby».";
+        new AlertDialog.Builder(this).setTitle("Tasto Bixby").setMessage(message)
+                .setPositiveButton("Accessibilità", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (ActivityNotFoundException unavailable) {
+                        showMessage("Impostazioni di accessibilità non disponibili.");
+                    }
+                })
+                .setNegativeButton("Chiudi", null).show();
     }
 
     private void showStatsBackup() {
@@ -1106,7 +1134,7 @@ public final class MainActivity extends Activity {
                             if (current != Connection.this) return;
                             readings.put(metric, new Reading(value, source, timestamp));
                             if (metric == Metric.SPEED) recordSpeed(Connection.this, value, timestamp);
-                            if (metric == Metric.RPM || metric == Metric.SPEED || metric == Metric.SIDESTAND) render();
+                            if (metric == Metric.RPM || metric == Metric.SPEED) render();
                         });
                     }
 
@@ -1215,8 +1243,6 @@ public final class MainActivity extends Activity {
         Double voltage = freshValue(Metric.VOLTAGE, now);
         Double rpm = freshValue(Metric.RPM, now);
         Double mil = freshValue(Metric.MIL, now);
-        Double stand = obdConnected ? freshValue(Metric.SIDESTAND, now) : null;
-        Boolean standDown = stand == null ? null : stand != 0;
         boolean adapterVoltage = voltage != null && !"V".equals(readings.get(Metric.VOLTAGE).source);
         int demoPhase = demo ? (int) (((now - demoStart) / 8000) % 4) : 0;
         String time = android.text.format.DateFormat.getTimeFormat(this)
@@ -1225,7 +1251,6 @@ public final class MainActivity extends Activity {
                 display(Metric.SPEED, now), display(Metric.GEAR, now), freshValue(Metric.COOLANT, now),
                 display(Metric.VOLTAGE, now), adapterVoltage, freshValue(Metric.INTAKE, now),
                 demo ? Boolean.valueOf(demoPhase == 3) : Telemetry.engineLamp(obdConnected, rpm, mil),
-                demo ? Boolean.valueOf(demoPhase == 0) : standDown,
                 demo ? demoPhase == 3 : null,
                 decimal((demo ? demoTrips : rideTrips)[selectedTrip].kilometres()),
                 time, selectedTrip + 1);
@@ -1235,8 +1260,7 @@ public final class MainActivity extends Activity {
         Reading reading = readings.get(metric);
         if (metric == Metric.GEAR) return reading != null
                 && Telemetry.gearFresh(demo || obdConnected, now - reading.time) ? reading.value : null;
-        long expiry = metric == Metric.SIDESTAND ? PollSchedule.STAND_FRESH_MS
-                : metric == Metric.MIL ? 8500
+        long expiry = metric == Metric.MIL ? 8500
                 : metric == Metric.THROTTLE || metric == Metric.COOLANT
                 || metric == Metric.VOLTAGE || metric == Metric.INTAKE ? 7500 : 3500;
         return reading == null || now - reading.time > expiry ? null : reading.value;

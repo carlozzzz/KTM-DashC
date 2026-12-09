@@ -39,7 +39,7 @@ final class DashboardView extends FrameLayout {
     private final Button tripButton;
     private final HoldEffect tripHold = new HoldEffect(this);
     private final GearMotion gearMotion = new GearMotion();
-    private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon, standIcon;
+    private final Drawable coolantIcon, batteryIcon, airIcon, engineIcon, fuelIcon;
     private Double rpm;
     private final RpmBarMotion rpmBar = new RpmBarMotion();
     private Double throttle;
@@ -48,7 +48,7 @@ final class DashboardView extends FrameLayout {
     private Double coolant;
     private String voltage = "—";
     private Double intake;
-    private Boolean mil, stand, reserve;
+    private Boolean mil, reserve;
     private String trip = "0,0";
     private int tripNumber = 1;
     private String clock = "";
@@ -69,7 +69,6 @@ final class DashboardView extends FrameLayout {
         airIcon = context.getDrawable(R.drawable.ic_dash_air).mutate();
         engineIcon = context.getDrawable(R.drawable.ic_dash_engine).mutate();
         fuelIcon = context.getDrawable(R.drawable.ic_dash_fuel).mutate();
-        standIcon = context.getDrawable(R.drawable.ic_dash_stand).mutate();
         setWillNotDraw(false);
         tripButton = new Button(context);
         tripButton.setBackground(null);
@@ -82,7 +81,7 @@ final class DashboardView extends FrameLayout {
 
     void update(Double rpm, Double throttle, String speed, String gear, Double coolant,
                 String voltage, boolean adapterVoltage, Double intake,
-                Boolean mil, Boolean stand, Boolean reserve, String trip, String clock,
+                Boolean mil, Boolean reserve, String trip, String clock,
                 int tripNumber) {
         this.rpm = rpm;
         rpmBar.update(rpm, SystemClock.uptimeMillis());
@@ -95,7 +94,6 @@ final class DashboardView extends FrameLayout {
         this.adapterVoltage = adapterVoltage;
         this.intake = intake;
         this.mil = mil;
-        this.stand = stand;
         this.reserve = reserve;
         this.trip = trip;
         this.tripNumber = tripNumber;
@@ -105,7 +103,6 @@ final class DashboardView extends FrameLayout {
                 + ". Liquido " + degrees(coolant) + " °C. " + voltageLabel() + " " + voltage
                 + " volt. Aria aspirata " + degrees(intake) + " °C. "
                 + state("Spia motore", mil, "accesa", "spenta") + ". "
-                + state("Cavalletto", stand, "giù", "su") + ". "
                 + state("Riserva benzina", reserve, "attiva", "inattiva") + ". Ore " + clock + ".";
         if (!description.equals(getContentDescription())) setContentDescription(description);
         String tripDescription = "Trip " + tripNumber + ", " + trip + " km";
@@ -219,11 +216,9 @@ final class DashboardView extends FrameLayout {
             text(canvas, "giri/min", 27, 199, 16, MUTED, unitFont, Paint.Align.LEFT);
             lamp(canvas, fuelIcon, reserve, 12, bottom - 96);
             lamp(canvas, engineIcon, mil, 12, bottom - 48);
-            lamp(canvas, standIcon, stand, 68, bottom - 48);
         } else {
             lamp(canvas, fuelIcon, reserve, 16, 252);
             lamp(canvas, engineIcon, mil, 66, 252);
-            lamp(canvas, standIcon, stand, 116, 252);
             float rpmWidth = text(canvas, rpmText(), 177, 277, 18, MUTED, numberFont, Paint.Align.LEFT);
             text(canvas, "giri/min", 177 + rpmWidth + 4, 277, 18, MUTED, unitFont, Paint.Align.LEFT);
         }
