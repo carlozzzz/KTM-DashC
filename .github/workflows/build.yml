@@ -1,14 +1,12 @@
-name: Build KTM DashOS Dev APK
+name: Build KTM DashOS Global APK
 
 on:
   push:
     branches: [ main ]
-  pull_request:
-    branches: [ main ]
-  workflow_dispatch: # Ti permette di avviare la compilazione manualmente con un clic
+  workflow_dispatch:
 
 jobs:
-  build:
+  build-global:
     runs-on: ubuntu-latest
 
     steps:
@@ -26,17 +24,28 @@ jobs:
         with:
           python-version: '3.11'
 
-      - name: Configura Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Installa Android SDK Platform 35 e Build-Tools 35.0.0
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
-      - name: Esegui test e compila l'APK Dev
-        run: python3 tools/build.py
+      - name: Ricostruisci il file keystore .p12 dai Secrets
+        run: echo "${{ secrets.SIGNING_KEY_BASE64 }}" | base64 -d > signing.p12
 
-      - name: Carica l'APK compilato come Artifact
+      - name: Compila l'APK Global
+        env:
+          DASHOS_STOCK_SIGN_PASS: ${{ secrets.DASHOS_STOCK_SIGN_PASS }}
+        run: >
+          python3 tools/build.py --global 
+          --key-store signing.p12 
+          --key-alias "${{ secrets.SIGNING_KEY_ALIAS }}"
+
+      - name: Rimuovi chiave temporanea dal runner
+        if: always()
+        run: rm -f signing.p12
+
+      - name: Carica l'APK Global come Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: KTM-DashOS-dev-APK
-          path: build/KTM-DashOS-dev.apk
+          name: KTM-DashOS-Global-APK
+          path: build/KTMDashOS-*-global.apk
