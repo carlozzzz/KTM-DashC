@@ -739,7 +739,7 @@ render();
 private void showWarningLamps() {
 LinearLayout left=panels.stack(),right=panels.stack(),outer=panels.stack();
 LinearLayout drive=panels.card("DATI DI GUIDA"), lamps=panels.card("SPIE"),other=panels.card("ALTRI VALORI");
-ArrayList controls=new ArrayList<>();
+ArrayList<IntervalControl> controls=new ArrayList<>();
 for(int i=0;i<DRIVE_METRICS.length;i++){
 if(i>0)panels.divider(drive);
 LinearLayout row=panels.row();row.setMinimumHeight(dp(49));
@@ -766,7 +766,7 @@ savePollIntervals(PollIntervals.DEFAULTS);for(IntervalControl c:controls)c.refre
 });
 sheet.setOnDismissListener(dialog -> {for(IntervalControl c:controls)if(c.field.hasFocus())c.field.clearFocus();});
 }
-private void lampRow(LinearLayout parent,String name,int bit,Metric m,ArrayList controls) {
+private void lampRow(LinearLayout parent,String name,int bit,Metric m,ArrayList<IntervalControl> controls) {
 LinearLayout group=panels.stack(),row=panels.row();
 group.setPadding(0,dp(4),0,dp(4));
 android.widget.Switch toggle=new android.widget.Switch(this);
@@ -1340,7 +1340,7 @@ if (!adapter.isEnabled()) {
 showBluetoothSettings("Attiva il Bluetooth e associa l'adattatore OBD.");
 return;
 }
-ArrayList devices = new ArrayList<>(adapter.getBondedDevices());
+ArrayList<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
 devices.removeIf(device -> device.getType() == BluetoothDevice.DEVICE_TYPE_LE);
 if (devices.isEmpty()) {
 showBluetoothSettings("Associa prima l'adattatore Bluetooth Classic nelle impostazioni Android.");
