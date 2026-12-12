@@ -14,6 +14,8 @@ final class ThemeProfile {
     static final int MAX_BYTES = 8192;
     static final ThemeProfile RELIEF = new ThemeProfile("Rilievo 3D", false, false);
     static final ThemeProfile RETRO7 = new ThemeProfile("Retro 7", true, false);
+    static final ThemeProfile VERTICAL = new ThemeProfile("Verticale", false, false, true);
+    static final ThemeProfile CLASSIC2 = new ThemeProfile("Classico 2", false, true, false, true);
     static final ThemeProfile CLASSIC = new ThemeProfile("Classico", false, true);
     static final int SPEED_WHITE = 0xfff2f6f8;
     static final String[] PALETTE_KEYS = {"background", "panelTop", "panelBottom", "accent", "gear", "track", "speed", "readouts", "rpmTip"};
@@ -23,11 +25,21 @@ final class ThemeProfile {
     int[] typeSizes() { return typeSizes.clone(); }
     float font(DashType section, float size) { return size * typeSizes[section.ordinal()] / 100f; }
     final int background, panelTop, panelBottom, accent, gear, track, speedColor, readoutColor, rpmTipColor;
-    final boolean hook, retro, classic;
+    final boolean hook, retro, classic, vertical, fishbone;
     final int speedX, rpmX, gearX, speedSize, gearSize, segments, lean;
 
     private ThemeProfile(String name, boolean retro, boolean classic) {
+        this(name, retro, classic, false);
+    }
+
+    private ThemeProfile(String name, boolean retro, boolean classic, boolean vertical) {
+        this(name, retro, classic, vertical, false);
+    }
+
+    private ThemeProfile(String name, boolean retro, boolean classic, boolean vertical, boolean fishbone) {
         this.name = name;
+        this.fishbone = fishbone;
+        this.vertical = vertical;
         typeSizes = DashType.defaults();
         this.retro = retro; this.classic = classic;
         background = classic ? 0xff13171b : 0xff111417;
@@ -39,7 +51,7 @@ final class ThemeProfile {
         speedColor = SPEED_WHITE;
         readoutColor = SPEED_WHITE;
         rpmTipColor = 0;
-        hook = !classic && !retro; speedX = 455; rpmX = 204; gearX = 779;
+        hook = !classic && !retro && !vertical; speedX = 455; rpmX = 204; gearX = 779;
         speedSize = 141; gearSize = 94; segments = TachoScale.DEFAULT_SEGMENTS; lean = 12;
     }
 
@@ -55,11 +67,13 @@ final class ThemeProfile {
         if (name.length() < 1 || name.length() > 32 || name.matches("(?s).*[\\p{Cc}\\p{Cf}].*"))
             throw new JSONException("Nome non valido.");
         String style = json.has("style") ? exactString(json, "style") : "relief";
-        if (!"relief".equals(style) && !"retro7".equals(style) && !"classic".equals(style))
+        if (!"relief".equals(style) && !"retro7".equals(style) && !"classic".equals(style) && !"vertical".equals(style) && !"classic2".equals(style))
             throw new JSONException("Stile non valido.");
         retro = "retro7".equals(style);
-        classic = "classic".equals(style);
-        ThemeProfile base = retro ? RETRO7 : (classic ? CLASSIC : RELIEF);
+        fishbone = "classic2".equals(style);
+        classic = fishbone || "classic".equals(style);
+        vertical = "vertical".equals(style);
+        ThemeProfile base = fishbone ? CLASSIC2 : vertical ? VERTICAL : retro ? RETRO7 : (classic ? CLASSIC : RELIEF);
         String shape = json.has("tachometer") ? exactString(json, "tachometer") : (base.hook ? "hook" : "straight");
         if (!"hook".equals(shape) && !"straight".equals(shape)) throw new JSONException("Contagiri non valido.");
         hook = "hook".equals(shape);
@@ -101,10 +115,16 @@ final class ThemeProfile {
                 LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK, 0xff000000};
     }
 
-    boolean builtIn() { return this == CLASSIC || this == RELIEF || this == RETRO7; }
+    boolean builtIn() { return this == CLASSIC || this == RELIEF || this == RETRO7 || this == VERTICAL || this == CLASSIC2; }
 
     int[] defaultDayPalette() {
         if (this == CLASSIC) return classicDayPalette();
+        if (this == VERTICAL || this == CLASSIC2) {
+            int[] p = classicDayPalette();
+            p[3] = 0xffd64b00;
+            p[4] = 0xffbd3f00;
+            return p;
+        }
         if (this == RELIEF) return new int[]{0xffedf0f3, 0xfff9fafb, 0xffd5dde5, 0xffa53a00,
                 LIGHT_INK, 0xffa9b5c1, LIGHT_INK, LIGHT_INK, 0xff000000};
         if (this == RETRO7) return new int[]{0xffe6ebf0, 0xfffafbfc, 0xffdce3e9, 0xffa53a00,
@@ -140,7 +160,7 @@ final class ThemeProfile {
                 .put("speedSize", speedSize).put("gearSize", gearSize)
                 .put("segments", segments).put("lean", lean);
         JSONObject result = new JSONObject().put("schema", 1).put("name", newName)
-                .put("style", retro ? "retro7" : (classic ? "classic" : "relief"))
+                 .put("style", fishbone ? "classic2" : vertical ? "vertical" : retro ? "retro7" : (classic ? "classic" : "relief"))
                 .put("tachometer", hook ? "hook" : "straight").put("colors", c).put("layout", l);
         JSONObject sizes = new JSONObject();
         for (DashType section : DashType.values()) {
@@ -152,7 +172,7 @@ final class ThemeProfile {
     }
 
     boolean sameLayout(ThemeProfile other) {
-        return other != null && hook == other.hook && retro == other.retro && classic == other.classic
+        return other != null && hook == other.hook && retro == other.retro && classic == other.classic && vertical == other.vertical && fishbone == other.fishbone
                 && speedX == other.speedX && rpmX == other.rpmX && gearX == other.gearX
                 && speedSize == other.speedSize && gearSize == other.gearSize
                 && segments == other.segments && lean == other.lean
@@ -165,7 +185,7 @@ final class ThemeProfile {
     private ThemeProfile(ThemeProfile base, int[] p, int[] sizes) {
         typeSizes = sizes.clone();
         name = base.name;
-        retro = base.retro; classic = base.classic; hook = base.hook;
+        retro = base.retro; classic = base.classic; vertical = base.vertical; fishbone = base.fishbone; hook = base.hook;
         speedX = base.speedX; rpmX = base.rpmX; gearX = base.gearX;
         speedSize = base.speedSize; gearSize = base.gearSize; segments = base.segments; lean = base.lean;
         background = p[0]; panelTop = p[1]; panelBottom = p[2]; accent = p[3];

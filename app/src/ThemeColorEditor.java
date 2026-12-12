@@ -68,7 +68,8 @@ final class ThemeColorEditor {
         this.base = base;
         this.save = save;
         draft = initial.clone();
-        preview = new DashboardView(activity, true, () -> {}, () -> {});
+        preview = new DashboardView(activity, !base.vertical, () -> {}, () -> {});
+        preview.setProportionalPreview();
         preview.setFocusable(false);
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         preview.update(5250.0, 36.0, "100", "4", 87.0, "14.2", false,
@@ -106,7 +107,7 @@ final class ThemeColorEditor {
         controls.addView(hue, new LinearLayout.LayoutParams(-1, style.dp(36)));
         controls.addView(hex);
         LinearLayout sample = style.card("ANTEPRIMA \u00b7 DATI SIMULATI");
-        sample.addView(preview, new LinearLayout.LayoutParams(-1, style.dp(115)));
+        sample.addView(preview, new LinearLayout.LayoutParams(-1, style.dp(base.vertical ? 230 : 115)));
         sample.addView(explanation);
         if (title == null) sample.addView(name);
         LinearLayout box = style.stack();

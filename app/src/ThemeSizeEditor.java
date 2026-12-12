@@ -21,7 +21,7 @@ final class ThemeSizeEditor {
         boolean[] dark = {nightMode};
         LinearLayout box = panels.stack();
         box.setPadding(panels.dp(16), panels.dp(4), panels.dp(16), panels.dp(10));
-        DashboardView preview = new DashboardView(activity, true, () -> {}, () -> {});
+        DashboardView preview = new DashboardView(activity, !base.vertical, () -> {}, () -> {});
         preview.setProportionalPreview();
         preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         preview.update(5250.0, 36.0, "100", "4", 87.0, "14.2", false,
@@ -51,7 +51,7 @@ final class ThemeSizeEditor {
         TextView palette = panels.button("", false, () -> {});
         settings.addView(palette);
         LinearLayout sample = panels.card("ANTEPRIMA");
-        sample.addView(preview, new LinearLayout.LayoutParams(-1, panels.dp(160)));
+        sample.addView(preview, new LinearLayout.LayoutParams(-1, panels.dp(base.vertical ? 260 : 160)));
         box.addView(panels.columns(settings, sample));
         android.widget.ScrollView scroll = new android.widget.ScrollView(activity);
         scroll.addView(box);

@@ -98,15 +98,18 @@ final class Retro7Dial {
     void draw(Canvas c, double barRpm, int tipColor, float tipLength, Double throttle, String speed, String gear,
               GearMotion gearMotion, Double coolant, String voltage, boolean adapterVoltage,
               String clock, String trip, int tripNumber, String tripFlash, long now,
-              int flags, Boolean mil, Boolean stand, Boolean reserve, boolean exactTripZero) {
+              int flags, Boolean mil, Boolean stand, Boolean reserve, boolean exactTripZero, int fields) {
         p.setColor(theme.background);
         p.setShader(glow);
         c.drawPaint(p);
         p.setShader(null);
-        header(c, voltage, adapterVoltage, clock);
-        tach(c, barRpm, tipColor, tipLength);
-        gauges(c, throttle, coolant);
-        text(c, "RPM × 1000", CX, 142, 11.5f, mutedInk, labels, Paint.Align.CENTER);
+        header(c, voltage, adapterVoltage, clock, fields);
+        if (CompactDash.visible(fields, CompactDash.RPM)) {
+            tach(c, barRpm, tipColor, tipLength);
+            text(c, "RPM \u00d7 1000", CX, 142, 11.5f, mutedInk, labels, Paint.Align.CENTER);
+        }
+        gauges(c, throttle, coolant, CompactDash.visible(fields, CompactDash.THROTTLE),
+                CompactDash.visible(fields, CompactDash.COOLANT));
         // DSEG has tabular digits. A right anchor adds hundreds on the left
         // without moving the tens, units, or the fixed km/h label.
         if ("-".equals(speed)) displayNumber(c, speed, CX, 252, theme.font(DashType.SPEED, speedFontSize), theme.speedColor, Paint.Align.CENTER);
@@ -114,7 +117,7 @@ final class Retro7Dial {
         text(c, "km/h", CX, 280, 18, theme.accent == ThemeProfile.RETRO7.accent ? ink : theme.accent,
                 labels, Paint.Align.CENTER);
         gear(c, gear, gearMotion, now);
-        trip(c, exactTripZero ? "0" : trip, tripNumber, tripFlash);
+        if (CompactDash.visible(fields, CompactDash.TRIP)) trip(c, exactTripZero ? "0" : trip, tripNumber, tripFlash);
         float start = 22;
         if (WarningLamps.enabled(flags, WarningLamps.FUEL))
             icon(c, fuelIcon, start, 311, 22, Boolean.TRUE.equals(reserve) ? theme.accent : OFF);
@@ -124,14 +127,51 @@ final class Retro7Dial {
             icon(c, standIcon, start + 70, 311, 22, Boolean.TRUE.equals(stand) ? theme.accent : OFF);
     }
 
-    private void header(Canvas c, String voltage, boolean adapterVoltage, String clock) {
+    void drawFocus(Canvas c, String speed, String gear, GearMotion motion, long now, float top, float bottom) {
+        float ratio = (bottom - top) / 322f;
+        c.save();
+        c.clipRect(0, top, 880, bottom);
+        p.setColor(theme.background);
+        p.setShader(glow);
+        c.drawPaint(p);
+        p.setShader(null);
+        p.setColor(theme.panelBottom);
+        c.drawRoundRect(18, top, 640, bottom, 16, 16, p);
+        c.drawRoundRect(652, top, 862, bottom, 16, 16, p);
+        p.setTypeface(digits);
+        float size = theme.font(DashType.SPEED, 238 * ratio);
+        p.setTextSize(size);
+        size *= Math.min(1, 565f / Math.max(1, p.measureText(speed)));
+        displayNumber(c, speed, 329, top + 215 * ratio, size, theme.speedColor, Paint.Align.CENTER);
+        text(c, "km/h", 329, bottom - 33 * ratio, 32, ink, labels, Paint.Align.CENTER);
+        float x = 757, y = (top + bottom) / 2;
+        c.save();
+        if (motion.moving(now)) c.clipRect(655, top + 3, 859, bottom - 3);
+        c.translate(x, y);
+        c.scale(2.15f * ratio, 2.15f * ratio);
+        if (!motion.moving(now)) {
+            gearNumber(c, gear, 0, 0);
+        } else {
+            float shift = motion.direction() * (GEAR_BOTTOM - GEAR_TOP - 6);
+            float progress = motion.amount(now);
+            gearNumber(c, motion.previous(), 0, -shift * progress);
+            gearNumber(c, gear, 0, shift * (1 - progress));
+        }
+        c.restore();
+        c.restore();
+    }
+
+    private void header(Canvas c, String voltage, boolean adapterVoltage, String clock, int fields) {
         float dash = text(c, "Dash", 18, 30, 34, ink, logo, Paint.Align.LEFT);
         text(c, "OS", 18 + dash, 30, 34, theme.accent, logo, Paint.Align.LEFT);
-        icon(c, batteryIcon, 667, 8, 24, ink);
-        displayNumber(c, voltage, 746, 28, theme.font(DashType.BATTERY, 27), theme.readoutColor, Paint.Align.RIGHT);
-        text(c, "V", 753, 27, 16, theme.readoutColor, labels, Paint.Align.LEFT);
-        if (adapterVoltage) text(c, "ADATT.", 717, 41, 8, mutedInk, labels, Paint.Align.CENTER);
-        line(c, 773, 6, 773, 30, theme.track, 1);
+        if (CompactDash.visible(fields, CompactDash.BATTERY)) {
+            icon(c, batteryIcon, 667, 8, 24, ink);
+            displayNumber(c, voltage, 746, 28, theme.font(DashType.BATTERY, 27), theme.readoutColor, Paint.Align.RIGHT);
+            text(c, "V", 753, 27, 16, theme.readoutColor, labels, Paint.Align.LEFT);
+            if (adapterVoltage) text(c, "ADATT.", 717, 41, 8, mutedInk, labels, Paint.Align.CENTER);
+        }
+        if (!CompactDash.visible(fields, CompactDash.CLOCK)) return;
+        if (CompactDash.visible(fields, CompactDash.BATTERY)) line(c, 773, 6, 773, 30, theme.track, 1);
         String time = clock.trim();
         int suffix = time.indexOf(' ');
         String numerical = suffix < 0 ? time : time.substring(0, suffix);
@@ -189,35 +229,37 @@ final class Retro7Dial {
         }
     }
 
-    private void gauges(Canvas c, Double throttle, Double coolant) {
-        lineArc(c, 198, 180, 125, 141, 78, OFF);
-        lineArc(c, 682, 180, 125, -39, 78, OFF);
+    private void gauges(Canvas c, Double throttle, Double coolant, boolean showThrottle, boolean showCoolant) {
+        if (showThrottle) lineArc(c, 198, 180, 125, 141, 78, OFF);
+        if (showCoolant) lineArc(c, 682, 180, 125, -39, 78, OFF);
         double throttleFill = throttle == null ? 0 : Math.max(0, Math.min(1, throttle / 100));
         double tempFill = coolant == null ? 0 : Math.max(0, Math.min(1, (coolant - 20) / 78));
         for (int i = 0; i < tps.length; i++) {
-            fill(c, tps[i], theme.track);
-            fill(c, coolantMarks[i], i == coolantMarks.length - 1
+            if (showThrottle) fill(c, tps[i], theme.track);
+            if (showCoolant) fill(c, coolantMarks[i], i == coolantMarks.length - 1
                     ? (coolant != null && coolant > 98 ? RED : 0xff6d2933) : theme.track);
             float a = (float)Math.max(0, Math.min(1, throttleFill * tps.length - i));
             float b = (float)Math.max(0, Math.min(1, tempFill * (coolantMarks.length - 1) - i));
-            if (a > 0) {
+            if (showThrottle && a > 0) {
                 wedge(tip, 198, 180, 119, 111, 143 + 10.6f * i, a * 8.7f);
                 fill(c, tip, ink);
             }
-            if (b > 0 && i < coolantMarks.length - 1) {
+            if (showCoolant && b > 0 && i < coolantMarks.length - 1) {
                 wedge(tip, 682, 180, 119, 111, 37 - 10.6f * i, -b * 8.7f);
                 fill(c, tip, ink);
             }
         }
-        p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.5f); p.setColor(ink);
-        c.drawPath(throttleIcon, p); p.setStyle(Paint.Style.FILL);
-        icon(c, coolantIcon, 702, 136, 27, ink);
-        displayNumber(c, throttle == null ? "-" : Long.toString(Math.round(throttle)), 176, 199, theme.font(DashType.THROTTLE, 31), ink, Paint.Align.RIGHT);
-        text(c, "%", 178, 195, 13, ink, labels, Paint.Align.LEFT);
-        displayNumber(c, coolant == null ? "-" : Long.toString(Math.round(coolant)), 727, 199, theme.font(DashType.TEMP, 31), theme.readoutColor, Paint.Align.RIGHT);
-        text(c, "°C", 729, 195, 13, theme.readoutColor, labels, Paint.Align.LEFT);
-        text(c, "FARFALLA", 166, 219, 10, mutedInk, labels, Paint.Align.CENTER);
-        text(c, "LIQUIDO", 716, 219, 10, mutedInk, labels, Paint.Align.CENTER);
+        if (showThrottle) {
+            p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(1.5f); p.setColor(ink);
+            c.drawPath(throttleIcon, p); p.setStyle(Paint.Style.FILL);
+        }
+        if (showCoolant) icon(c, coolantIcon, 702, 136, 27, ink);
+        if (showThrottle) displayNumber(c, throttle == null ? "-" : Long.toString(Math.round(throttle)), 176, 199, theme.font(DashType.THROTTLE, 31), ink, Paint.Align.RIGHT);
+        if (showThrottle) text(c, "%", 178, 195, 13, ink, labels, Paint.Align.LEFT);
+        if (showCoolant) displayNumber(c, coolant == null ? "-" : Long.toString(Math.round(coolant)), 727, 199, theme.font(DashType.TEMP, 31), theme.readoutColor, Paint.Align.RIGHT);
+        if (showCoolant) text(c, "°C", 729, 195, 13, theme.readoutColor, labels, Paint.Align.LEFT);
+        if (showThrottle) text(c, "FARFALLA", 166, 219, 10, mutedInk, labels, Paint.Align.CENTER);
+        if (showCoolant) text(c, "LIQUIDO", 716, 219, 10, mutedInk, labels, Paint.Align.CENTER);
     }
 
     private void gear(Canvas c, String current, GearMotion motion, long now) {

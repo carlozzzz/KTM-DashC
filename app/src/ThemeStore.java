@@ -23,7 +23,7 @@ import java.util.List;
 
 final class ThemeStore {
     private static final String PREFS = "dash_themes", IMPORTS = "imports", SELECTED = "selected";
-    private static final String CLASSIC = "classic", RELIEF = "relief", RETRO = "retro7";
+    private static final String CLASSIC = "classic", RELIEF = "relief", RETRO = "retro7", VERTICAL = "vertical", CLASSIC2 = "classic2";
     private static final int REQUEST_IMPORT_THEME = 6830, REQUEST_EXPORT_THEME = 6831, MAX_THEMES = 11;
     private static final String PENDING_EXPORT = "dash_pending_theme_export";
     private static final String NIGHT_COLORS = "nightColors";
@@ -98,6 +98,7 @@ final class ThemeStore {
         ThemeProfile base = active(activity);
         if (base == ThemeProfile.CLASSIC) id = CLASSIC;
         controller(activity).bind(view, id, base);
+        if (activity instanceof MainActivity) ((MainActivity) activity).syncThemeOrientation(base.vertical);
     }
 
     private static void migrateBuiltInPalettes(Context context) {
@@ -105,8 +106,8 @@ final class ThemeStore {
         DayNightTheme.Settings settings = DayNightTheme.read(store);
         List<Entry> saved = null;
         String selected = store.getString(SELECTED, CLASSIC);
-        String[] ids = {CLASSIC, RELIEF, RETRO};
-        ThemeProfile[] builtIns = {ThemeProfile.CLASSIC, ThemeProfile.RELIEF, ThemeProfile.RETRO7};
+        String[] ids = {CLASSIC, RELIEF, RETRO, VERTICAL, CLASSIC2};
+        ThemeProfile[] builtIns = {ThemeProfile.CLASSIC, ThemeProfile.RELIEF, ThemeProfile.RETRO7, ThemeProfile.VERTICAL, ThemeProfile.CLASSIC2};
         try {
             for (int i = 0; i < ids.length; i++) {
                 String id = ids[i];
@@ -139,11 +140,18 @@ final class ThemeStore {
         return false;
     }
 
-    private static ThemeProfile active(Context context) {
+    static boolean supportsVertical(Context context) {
+        return "it.antoniogiudice.ktm690dash.stock".equals(context.getPackageName());
+    }
+
+    static ThemeProfile active(Context context) {
         String id = prefs(context).getString(SELECTED, CLASSIC);
         if (RELIEF.equals(id)) return ThemeProfile.RELIEF;
+        if (CLASSIC2.equals(id)) return ThemeProfile.CLASSIC2;
         if (RETRO.equals(id)) return ThemeProfile.RETRO7;
-        for (Entry entry : read(context)) if (entry.id().equals(id)) return entry.profile;
+        if (VERTICAL.equals(id) && supportsVertical(context)) return ThemeProfile.VERTICAL;
+        for (Entry entry : read(context))
+            if (entry.id().equals(id) && (!entry.profile.vertical || supportsVertical(context))) return entry.profile;
         return ThemeProfile.CLASSIC;
     }
 
@@ -181,12 +189,15 @@ final class ThemeStore {
         List<Entry> saved = read(activity);
         List<String> options = new ArrayList<>();
         options.add("Classico"); options.add("Rilievo 3D"); options.add("Retro 7");
-        String current = prefs(activity).getString(SELECTED, CLASSIC);
-        int selected = RELIEF.equals(current) ? 1 : (RETRO.equals(current) ? 2 : 0);
+        List<String> ids = new ArrayList<>(java.util.Arrays.asList(CLASSIC, RELIEF, RETRO));
+        options.add(1, "Classico 2"); ids.add(1, CLASSIC2);
+        if (supportsVertical(activity)) { options.add("Verticale"); ids.add(VERTICAL); }
         for (Entry e : saved) {
-            if (e.id().equals(current)) selected = options.size();
+            if (e.profile.vertical && !supportsVertical(activity)) continue;
             options.add(e.profile.name + " (personale)");
+            ids.add(e.id());
         }
+        int selected = Math.max(0, ids.indexOf(prefs(activity).getString(SELECTED, CLASSIC)));
         DashPanels panels = new DashPanels(activity);
         android.widget.LinearLayout heading = panels.row();
         heading.setPadding(panels.dp(20),panels.dp(8),panels.dp(16),panels.dp(5));
@@ -195,11 +206,13 @@ final class ThemeStore {
         heading.addView(quickDayNight(activity));
         new AlertDialog.Builder(activity).setCustomTitle(heading)
                 .setSingleChoiceItems(options.toArray(new String[0]), selected, (picker, index) -> {
-                    String id = index == 0 ? CLASSIC : index == 1 ? RELIEF : index == 2 ? RETRO : saved.get(index - 3).id();
-                    prefs(activity).edit().putString(SELECTED, id).apply();
+                    boolean wasVertical = active(activity).vertical;
+                    prefs(activity).edit().putString(SELECTED, ids.get(index)).apply();
+                    if (activity instanceof MainActivity && wasVertical != active(activity).vertical) {
+                        picker.dismiss();
+                        ((MainActivity) activity).reopenThemesAfterRotation();
+                    }
                     load(activity, view);
-                    if (index != 0 && !view.supportsReliefTheme())
-                        notify(activity, "Il tema si applica al cruscotto in orizzontale.");
                 })
                 .setNeutralButton("Gestisci temi", (picker, which) -> manage(activity, view))
                 .setPositiveButton("Chiudi", null).show();
@@ -207,7 +220,7 @@ final class ThemeStore {
 
     private static void manage(Activity activity, DashboardView view) {
         new AlertDialog.Builder(activity).setTitle("Gestisci temi")
-                .setItems(new String[] {"Impostazioni giorno/notte", "Importa tema", "Esporta tema", "Salva tema con nome", "Dimensione caratteri", "Elimina tema salvato"}, (d, choice) -> {
+                .setItems(new String[] {"Impostazioni giorno/notte", "Importa tema", "Esporta tema", "Salva tema con nome", "Dimensione caratteri", "Rinomina tema", "Elimina tema salvato"}, (d, choice) -> {
                     if (choice == 0) controller(activity).show((day, night, done) ->
                             saveNamedCopy(activity, view, active(activity), day, night, done, null),
                             () -> manage(activity, view));
@@ -215,6 +228,7 @@ final class ThemeStore {
                     else if (choice == 2) chooseToExport(activity, view);
                     else if (choice == 3) saveCurrentPalette(activity, view);
                     else if (choice == 4) editTypeSizes(activity, view);
+                    else if (choice == 5) chooseToRename(activity, view);
                     else chooseToDelete(activity, view);
                 })
                 .setNegativeButton("Indietro", (d, w) -> show(activity, view)).show();
@@ -280,6 +294,80 @@ final class ThemeStore {
             } catch (JSONException invalid) { name.setError(invalid.getMessage()); }
         }));
         InlineEditText.showDialog(form);
+    }
+
+    private static void chooseToRename(Activity activity, DashboardView view) {
+        List<Entry> saved = read(activity);
+        if (saved.isEmpty()) {
+            notify(activity, "Non ci sono temi personali da rinominare.");
+            manage(activity, view);
+            return;
+        }
+        String[] names = saved.stream().map(entry -> entry.profile.name).toArray(String[]::new);
+        new AlertDialog.Builder(activity).setTitle("Rinomina tema")
+                .setItems(names, (d, which) -> editThemeName(activity, view, saved.get(which)))
+                .setNegativeButton("Indietro", (d, w) -> manage(activity, view))
+                .setOnCancelListener(d -> manage(activity, view)).show();
+    }
+
+    private static void editThemeName(Activity activity, DashboardView view, Entry original) {
+        DashPanels panels = new DashPanels(activity);
+        android.widget.LinearLayout box = panels.stack();
+        box.setPadding(panels.dp(24), panels.dp(4), panels.dp(24), panels.dp(10));
+        android.widget.EditText name = new InlineEditText(activity);
+        name.setSingleLine(true);
+        name.setContentDescription("Nuovo nome del tema");
+        name.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(32) });
+        name.setText(original.profile.name);
+        name.setSelectAllOnFocus(true);
+        box.addView(name);
+        AlertDialog form = new AlertDialog.Builder(activity).setTitle("Rinomina tema")
+                .setView(box).setNegativeButton("Annulla", (d, w) -> chooseToRename(activity, view))
+                .setPositiveButton("Salva", null).create();
+        form.setOnCancelListener(d -> chooseToRename(activity, view));
+        form.setOnShowListener(d -> form.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String entered = name.getText().toString().trim();
+            String error = renameTheme(activity, view, original, entered);
+            if (error != null) { name.setError(error); return; }
+            form.dismiss();
+            manage(activity, view);
+        }));
+        InlineEditText.showDialog(form);
+    }
+
+    private static String renameTheme(Activity activity, DashboardView view, Entry original, String newName) {
+        if (newName.isEmpty()) return "Inserisci un nome.";
+        if (reserved(newName)) return "Scegli un nome diverso dai temi integrati.";
+        if (original.profile.name.equals(newName)) return null;
+        List<Entry> saved = read(activity);
+        int target = -1;
+        for (int i = 0; i < saved.size(); i++) {
+            Entry item = saved.get(i);
+            if (item.id().equals(original.id())) target = i;
+            else if (item.profile.name.equalsIgnoreCase(newName)) return "Esiste gi\u00e0 un tema con questo nome.";
+        }
+        if (target < 0) return "Il tema non esiste pi\u00f9.";
+        try {
+            Entry previous = saved.get(target);
+            Entry updated = new Entry(previous.profile.asJson(newName, previous.profile.palette()));
+            saved.set(target, updated);
+            SharedPreferences p = prefs(activity);
+            String selection = p.getString(SELECTED, CLASSIC);
+            DayNightTheme.Settings settings = DayNightTheme.read(p);
+            for (JSONObject palettes : new JSONObject[]{settings.dayPalettes, settings.nightPalettes}) {
+                Object palette = palettes.remove(previous.id());
+                palettes.remove(updated.id());
+                if (palette != null) palettes.put(updated.id(), palette);
+            }
+            p.edit().putString(IMPORTS, pack(saved).toString())
+                    .putString(SELECTED, selection.equals(previous.id()) ? updated.id() : selection)
+                    .putString(DayNightTheme.KEY, settings.encode().toString()).apply();
+            load(activity, view);
+            notify(activity, "Tema rinominato: " + updated.profile.name);
+            return null;
+        } catch (JSONException invalid) {
+            return "Nome del tema non valido.";
+        }
     }
 
     private static void chooseToDelete(Activity activity, DashboardView view) {
@@ -451,7 +539,9 @@ final class ThemeStore {
     private static boolean reserved(String name) {
         return name.equalsIgnoreCase(ThemeProfile.CLASSIC.name)
                 || name.equalsIgnoreCase(ThemeProfile.RELIEF.name)
-                || name.equalsIgnoreCase(ThemeProfile.RETRO7.name);
+                || name.equalsIgnoreCase(ThemeProfile.RETRO7.name)
+                || name.equalsIgnoreCase(ThemeProfile.VERTICAL.name)
+                || name.equalsIgnoreCase(ThemeProfile.CLASSIC2.name);
     }
 
     private static void store(Activity activity, DashboardView view, Entry entry, JSONObject[] palettes) {
@@ -467,6 +557,7 @@ final class ThemeStore {
     private static String saveEntry(Activity activity, DashboardView view, Entry entry,
                                     String success, Runnable done, JSONObject[] pair) {
         if (reserved(entry.profile.name)) return "Scegli un nome diverso dai temi integrati.";
+        if (entry.profile.vertical && !supportsVertical(activity)) return "Il tema Verticale richiede DashOS Global.";
         List<Entry> saved = read(activity);
         for (int i = 0; i < saved.size(); i++) {
             Entry other = saved.get(i);
@@ -552,7 +643,7 @@ final class ThemeStore {
             Object value = json.get(SELECTED);
             if (!(value instanceof String)) throw new JSONException("Invalid selected theme");
             String selected = (String) value;
-            boolean found = CLASSIC.equals(selected) || RELIEF.equals(selected) || RETRO.equals(selected);
+            boolean found = CLASSIC.equals(selected) || RELIEF.equals(selected) || RETRO.equals(selected) || VERTICAL.equals(selected) || CLASSIC2.equals(selected);
             JSONArray raw = json.getJSONArray(IMPORTS), safe = new JSONArray();
             if (raw.length() > MAX_THEMES) throw new JSONException("Too many themes");
             List<String> names = new ArrayList<>();
@@ -574,7 +665,7 @@ final class ThemeStore {
     static Snapshot snapshot(Context context) {
         List<Entry> saved = read(context);
         String selected = prefs(context).getString(SELECTED, CLASSIC);
-        if (!CLASSIC.equals(selected) && !RELIEF.equals(selected) && !RETRO.equals(selected)) {
+        if (!CLASSIC.equals(selected) && !RELIEF.equals(selected) && !RETRO.equals(selected) && !VERTICAL.equals(selected) && !CLASSIC2.equals(selected)) {
             boolean found = false;
             for (Entry entry : saved) if (entry.id().equals(selected)) found = true;
             if (!found) selected = CLASSIC;

@@ -11,6 +11,10 @@ public final class TachoScaleTest {
         for (int i = 0; i < 40; i++)
             if (TachoScale.isRedSegment(i, 40) != (i >= 32))
                 throw new AssertionError("incorrect red-zone boundary: " + i);
+        if (!TachoScale.markReached(5250.0, 4) || TachoScale.markReached(5250.0, 6)
+                || !TachoScale.markReached(8000.0, 8) || TachoScale.markReached(7999.0, 8)
+                || TachoScale.markReached(null, 0))
+            throw new AssertionError("Vertical tachometer label thresholds");
         System.out.println("PASS: tachometer 0-10000 RPM, red starts at 8000 RPM");
     }
 }

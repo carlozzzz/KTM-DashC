@@ -93,7 +93,7 @@ final class DayNightTheme implements SensorEventListener {
         if (all.length() > 11) throw new JSONException("Troppe palette.");
         for (Iterator<String> it = all.keys(); it.hasNext();) {
             String id = it.next();
-            if (!(id.equals("classic") || id.equals("relief") || id.equals("retro7")
+            if (!(id.equals("classic") || id.equals("relief") || id.equals("retro7") || id.equals("vertical") || id.equals("classic2")
                     || id.startsWith("custom:") && id.length() > 7 && id.length() <= 39)) {
                 throw new JSONException("Identificativo palette non valido.");
             }
@@ -215,6 +215,11 @@ final class DayNightTheme implements SensorEventListener {
         if (night) {
             p[0] = 0xff0a0c10; p[1] = 0xff141820; p[2] = 0xff0e1117; p[5] = 0xff252b35;
             p[3] = 0xffdc935f; p[4] = 0xffe6ab83; p[6] = 0xffcfbba6;
+        }
+        if (night && (base == ThemeProfile.VERTICAL || base == ThemeProfile.CLASSIC2)) {
+            p[3] = 0xffff6600;
+            p[4] = 0xffff6600;
+            p[6] = 0xfff5f6f7;
         }
         if (night) p[ThemeProfile.RPM_TIP_COLOR] = 0xffffffff;
         else if (p[ThemeProfile.RPM_TIP_COLOR] == 0) p[ThemeProfile.RPM_TIP_COLOR] = 0xff000000;

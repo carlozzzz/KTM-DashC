@@ -13,6 +13,12 @@ final class TachoScale {
         return Math.max(0, Math.min(1, rpm / MAX_RPM));
     }
 
+    static float fishboneHaloLength(float step) { return 2f * step; }
+
+    static boolean markReached(Double rpm, int mark) {
+        return rpm != null && rpm >= mark * 1000;
+    }
+
     static boolean isRedMark(int mark) {
         return mark * 1000 >= RED_FROM_RPM;
     }

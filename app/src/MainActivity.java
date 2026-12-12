@@ -85,6 +85,21 @@ public final class MainActivity extends Activity {
     private RideStats.Recorder ride = new RideStats.Recorder();
     private int selectedTrip;
     private String message = "";
+    private TextView demoAction;
+    private boolean reopenThemePicker;
+    void reopenThemesAfterRotation() { reopenThemePicker = true; }
+
+    void syncThemeOrientation(boolean vertical) {
+        if (!isStockBuild()) return;
+        int target = vertical ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        if (getRequestedOrientation() != target) setRequestedOrientation(target);
+    }
+
+    private boolean portraitControls() {
+        return isStockBuild() && getResources().getConfiguration().orientation == Configuration.ORIENTATION_PORTRAIT;
+    }
+    private static final String COMPACT_MODE = "compact_mode", COMPACT_FIELDS = "compact_visibility_fields";
     private boolean obdConnected;
     private boolean demo;
     private long demoStart;
@@ -172,6 +187,7 @@ public final class MainActivity extends Activity {
         }
         selectedTrip = preferences.getInt("selected_trip", 0) == 1 ? 1 : 0;
         rideHistory = new RideHistory(preferences);
+        syncThemeOrientation(ThemeStore.active(this).vertical);
         buildDashboard();
         applyImmersiveMode();
         IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
@@ -186,8 +202,13 @@ public final class MainActivity extends Activity {
 
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
+        if (maintenanceMenu != null) maintenanceMenu.dismiss();
         buildDashboard();
         applyImmersiveMode();
+        if (reopenThemePicker) {
+            reopenThemePicker = false;
+            dashboard.post(() -> ThemeStore.show(this, dashboard));
+        }
         if (returnButton != null) returnButton.reposition();
     }
 
@@ -373,6 +394,7 @@ public final class MainActivity extends Activity {
         builtDashboard.setRetroTripListener(retroTripGesture);
         builtDashboard.setFrameDrawnListener(obdDiagnostics::frameDrawn);
         ThemeStore.load(this, dashboard);
+        if (isStockBuild()) applyCompactSettings();
         page.addView(dashboard, new LinearLayout.LayoutParams(-1, 0, 1));
 
         status = text(message, 13, MUTED, true);
@@ -382,6 +404,7 @@ public final class MainActivity extends Activity {
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER_VERTICAL);
+        boolean portrait = portraitControls();
         int controlSize = Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_MM,
                 CONTROL_SIZE_MM, getResources().getDisplayMetrics()));
         ObdHoldButton obdControl = new ObdHoldButton(this);
@@ -389,6 +412,23 @@ public final class MainActivity extends Activity {
         HoldAction.attach(connect, this::showMaintenance, obdControl.holdEffect);
         ImageButton stats = iconAction(R.drawable.ic_stats, "Statistiche", PANEL, PEARL, this::showStats);
         actions.addView(connect, new LinearLayout.LayoutParams(controlSize, controlSize));
+        demoAction = null;
+        if (isStockBuild()) {
+            demoAction = text("Demo", 13, PEARL, true);
+            demoAction.setGravity(Gravity.CENTER);
+            demoAction.setOnClickListener(v -> {
+                if (CompactDash.demoButton(true, obdConnected)) toggleDemo();
+            });
+            LinearLayout.LayoutParams demoParams = new LinearLayout.LayoutParams(dp(65), controlSize);
+            demoParams.leftMargin = dp(4);
+            if (portrait) {
+                demoParams.width = dp(104);
+                demoParams.height = dp(45);
+                demoParams.leftMargin = 0;
+                demoParams.bottomMargin = dp(4);
+                page.addView(demoAction, demoParams);
+            } else actions.addView(demoAction, demoParams);
+        }
         appShortcuts = new AppShortcuts(this, controlSize, dp(4), () -> actionBackground(actionTile), PEARL,
                 this::openShortcut);
         LinearLayout.LayoutParams shortcutParams = new LinearLayout.LayoutParams(1, controlSize, 2);
@@ -397,7 +437,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(1, controlSize, 1);
         statusParams.leftMargin = dp(4);
         statusParams.rightMargin = dp(4);
-        actions.addView(status, statusParams);
+        if (portrait) {
+            status.setMinHeight(dp(24));
+            page.addView(status, new LinearLayout.LayoutParams(-1, -2));
+        } else actions.addView(status, statusParams);
         actions.addView(stats, new LinearLayout.LayoutParams(controlSize, controlSize));
         LinearLayout.LayoutParams toolbarParams = new LinearLayout.LayoutParams(-1, controlSize);
         toolbarParams.topMargin = dp(3);
@@ -418,6 +461,10 @@ public final class MainActivity extends Activity {
         page.setBackgroundColor(base);
         stats.setBackground(actionBackground(actionTile));
         stats.setColorFilter(icons);
+        if (demoAction != null) {
+            demoAction.setBackground(actionBackground(actionTile));
+            demoAction.setTextColor(icons);
+        }
         appShortcuts.recolor(icons);
         actionStatus = profile == null ? MUTED : actionInk(base);
         int accent = profile == null ? ORANGE : profile.accent;
@@ -578,9 +625,12 @@ public final class MainActivity extends Activity {
         maintenanceSubmenu(dash,"Spie","Interruttori e intervalli di lettura OBD",this::showWarningLamps);
         maintenanceSubmenu(dash,"Tema cruscotto","Scegli il tema",
                 ThemeStore.quickDayNight(this),() -> ThemeStore.show(this,dashboard));
+        if (stock) maintenanceSubmenu(dash, "Modalit\u00e0 compatta", "Valori essenziali e dati a scelta",
+                this::showCompactSettings);
         if(!stock)maintenanceSubmenu(dash,"Tasto Bixby","Cambio rapido tra le app",this::showBixbySettings);
         maintenanceEntry(dash,"Ripristina dashboard","Torna alla visualizzazione a tutto schermo",this::restoreImmersive);
-        maintenanceEntry(dash,demo?"Esci dalla demo":"Modalità demo","Prova con dati simulati",this::toggleDemo);
+        if (!stock || !obdConnected)
+            maintenanceEntry(dash,demo?"Esci dalla demo":"Modalit\u00e0 demo","Prova con dati simulati",this::toggleDemo);
         if(!stock){
             maintenanceSubmenu(power,"KTM Deep Standby","Risparmio energetico senza alimentazione",this::showStandbySettings);
             maintenanceSubmenu(power,"Schermo sotto carica","Evita l’attenuazione mentre è alimentato",this::showScreenWhilePowered);
@@ -623,6 +673,39 @@ public final class MainActivity extends Activity {
                 updateNotice.setVisibility(View.VISIBLE);
             });
         }
+    }
+
+    private String compactModeKey() { return portraitControls() ? COMPACT_MODE + "_vertical" : COMPACT_MODE; }
+    private String compactFieldsKey() { return portraitControls() ? COMPACT_FIELDS + "_vertical" : COMPACT_FIELDS; }
+
+    private void applyCompactSettings() {
+        SharedPreferences p = getPreferences(MODE_PRIVATE);
+        dashboard.setCompact(p.getBoolean(compactModeKey(), false), p.getInt(compactFieldsKey(), CompactDash.DEFAULTS));
+    }
+
+    private void showCompactSettings() {
+        SharedPreferences p = getPreferences(MODE_PRIVATE);
+        int mask = p.getInt(compactFieldsKey(), CompactDash.DEFAULTS);
+        String[] labels = {"Usa il cruscotto compatto", "Temperatura liquido", "Batteria", "Orario",
+                "Trip", "Apertura farfalla", "Temperatura aria", "Contagiri", "Spie"};
+        boolean[] chosen = new boolean[labels.length];
+        chosen[0] = p.getBoolean(compactModeKey(), false);
+        for (int i = 1; i < chosen.length; i++) chosen[i] = CompactDash.visible(mask, i - 1);
+        new AlertDialog.Builder(this).setTitle("Modalit\u00e0 compatta")
+                .setMultiChoiceItems(labels, chosen, (dialog, index, enabled) -> chosen[index] = enabled)
+                .setNeutralButton("Solo velocit\u00e0 e marcia", (dialog, button) -> {
+                    p.edit().putBoolean(compactModeKey(), true).putInt(compactFieldsKey(), 0).apply();
+                    applyCompactSettings();
+                    render();
+                })
+                .setNegativeButton("Annulla", null)
+                .setPositiveButton("Salva", (dialog, button) -> {
+                    int updated = 0;
+                    for (int i = 1; i < chosen.length; i++) if (chosen[i]) updated |= 1 << (i - 1);
+                    p.edit().putBoolean(compactModeKey(), chosen[0]).putInt(compactFieldsKey(), updated).apply();
+                    applyCompactSettings();
+                    render();
+                }).show();
     }
 
     private void showScreenWhilePowered() {
@@ -1591,6 +1674,12 @@ public final class MainActivity extends Activity {
 
     private void render() {
         refreshScreenHold();
+        if (demoAction != null) {
+            int visible = CompactDash.demoButton(true, obdConnected) ? View.VISIBLE : View.GONE;
+            if (demoAction.getVisibility() != visible) demoAction.setVisibility(visible);
+            String label = demo ? "Esci demo" : "Demo";
+            if (!label.contentEquals(demoAction.getText())) demoAction.setText(label);
+        }
         if (!message.contentEquals(status.getText())) status.setText(message);
         status.setTextColor(demo ? actionDemoStatus : actionStatus);
         String connectionAction = current != null ? "Disconnetti OBD" : "Connetti OBD";

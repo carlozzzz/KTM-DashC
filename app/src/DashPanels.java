@@ -22,7 +22,8 @@ final class DashPanels {
     final Activity context;
     DashPanels(Activity context) {this.context=context;}
     int dp(float v) {return Math.round(v*context.getResources().getDisplayMetrics().density);}
-    boolean wide() {return context.getResources().getConfiguration().screenWidthDp>=610;}
+    boolean wide() {return context.getResources().getConfiguration().orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+            && context.getResources().getConfiguration().screenWidthDp>=610;}
     LinearLayout stack() {
         LinearLayout l=new LinearLayout(context);
         l.setOrientation(LinearLayout.VERTICAL);
