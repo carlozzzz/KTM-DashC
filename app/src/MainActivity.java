@@ -1399,7 +1399,7 @@ if (!adapter.isEnabled()) {
 showBluetoothSettings("Attiva il Bluetooth e associa l'adattatore OBD.");
 return;
 }
-ArrayList devices = new ArrayList<>(adapter.getBondedDevices());
+ArrayList<BluetoothDevice> devices = new ArrayList<>(adapter.getBondedDevices());
 devices.removeIf(device -> device.getType() == BluetoothDevice.DEVICE_TYPE_LE);
 if (devices.isEmpty()) {
 showBluetoothSettings("Associa prima l'adattatore Bluetooth Classic nelle impostazioni Android.");
